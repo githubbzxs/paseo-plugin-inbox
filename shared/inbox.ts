@@ -115,6 +115,9 @@ export function applyOp(e: InboxEntry, op: InboxOp, now: number, until?: number)
       return { ...e, pinned: true };
     case "unpin":
       return { ...e, pinned: false };
+    case "purge":
+      // Paseo archiving is a server side effect; the archive hook removes the entry.
+      return e;
   }
 }
 
@@ -282,4 +285,43 @@ export function recedes(ws: PluginWorkspaceSnapshot, e: InboxEntry | undefined, 
   if (ws.status === "needs_input" || ws.status === "failed") return false;
   if (section === "working") return true;
   return !isUnread(e) && !e?.woke;
+}
+
+/** The slice of Paseo's pull request record the sidebar reads. */
+export interface PullRequestInfo {
+  number?: number;
+  url: string;
+  state: string;
+  isMerged: boolean;
+  isDraft?: boolean;
+  checksStatus?: "success" | "pending" | "none" | "failure";
+}
+
+export type BadgeTone = "success" | "pending" | "failure" | "merged" | "muted";
+
+export interface PullRequestBadge {
+  number: number | null;
+  url: string;
+  icon: string;
+  tone: BadgeTone;
+  /** CI result; null when there are no checks or the PR is merged or closed. */
+  checks: { icon: string; tone: BadgeTone; label: string } | null;
+}
+
+const CHECKS: Record<"success" | "pending" | "failure", NonNullable<PullRequestBadge["checks"]>> = {
+  success: { icon: "CircleCheck", tone: "success", label: "Checks passed" },
+  pending: { icon: "CircleDot", tone: "pending", label: "Checks running" },
+  failure: { icon: "CircleX", tone: "failure", label: "Checks failed" },
+};
+
+/** What the row shows for a workspace's pull request: its state icon, number and CI result. */
+export function pullRequestBadge(pr: PullRequestInfo | null | undefined): PullRequestBadge | null {
+  if (!pr) return null;
+  const base = { number: pr.number ?? null, url: pr.url };
+  if (pr.isMerged) return { ...base, icon: "GitMerge", tone: "merged", checks: null };
+  if (pr.state.toLowerCase() === "closed") return { ...base, icon: "GitPullRequestClosed", tone: "failure", checks: null };
+  const status = pr.checksStatus;
+  const checks = status === "success" || status === "pending" || status === "failure" ? CHECKS[status] : null;
+  if (pr.isDraft) return { ...base, icon: "GitPullRequestDraft", tone: "muted", checks };
+  return { ...base, icon: "GitPullRequest", tone: "success", checks };
 }

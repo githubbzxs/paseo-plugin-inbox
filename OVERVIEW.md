@@ -12,11 +12,11 @@ Running, Snoozed and Archived are drawers at the bottom of the sidebar, collapse
 
 ## Done means archived
 
-As in t3code, there is no separate "mark as read": the ✓ (done) action archives the agent. Unlike t3code, opening an agent changes nothing; its Done status stays until you press ✓.
+As in t3code, there is no separate "mark as read": the ✓ (done) action archives the agent. Opening an agent does not archive it. An unread agent you keep open for 5 seconds (with the window visible) is marked read: its Done status goes away and the row dims, but it stays in the inbox until you press ✓. Right-click → Mark as unread undoes it.
 
 ## Rows
 
-The first line shows the project name (with a pin icon when pinned; click it to unpin) and a status on the right: Needs you (amber), Running with elapsed time (blue, spinning), Failed (red), Woke, or Done (green: finished and not yet handled). Without a status it shows how long ago; snoozed rows show only when they wake (Today 21:30, Tomorrow 09:00, Mon 09:00), ordered earliest first. The second line is the title. Running and handled rows are dimmed so rows that need you stand out.
+The first line shows the title (with a pin icon when pinned; click it to unpin) and a status on the right: Needs you (amber), Running with elapsed time (blue, spinning), Failed (red), Woke, or Done (green: finished and not yet handled). Without a status it shows how long ago; snoozed rows show only when they wake (Today 21:30, Tomorrow 09:00, Mon 09:00), ordered earliest first. The second line shows the project on the left and, when the workspace has a pull request, its state icon (open, draft, merged in purple, closed), its number and the CI result on the right; click the PR to open it. The rest of the row opens the workspace. Running and handled rows are dimmed so rows that need you stand out.
 
 ## Actions
 
@@ -24,6 +24,8 @@ The first line shows the project name (with a pin icon when pinned; click it to 
 - Snooze presets: in 1 hour, in 3 hours, tomorrow 9:00, next Monday 9:00, each with its wake time, plus a custom number of hours or days.
 - Archived shows 10 rows at first; the arrow at the bottom shows 25 more each time.
 - ✓✓ next to the Inbox heading archives everything in the inbox.
+- 🗑 next to the Archived heading archives everything in that drawer in Paseo itself (two clicks to confirm). Those workspaces leave the inbox and stay in Paseo's Archive view.
+- Right-click a row (web and desktop) for a floating menu at the pointer: Copy path, Copy branch name, Open pull request, Mark as read/unread, Pin to top, Archive workspace. It closes on a click elsewhere or Escape.
 - ⌘K has "Inbox: …" commands for the current agent, including pin and unpin.
 - Slash commands: `/snooze 1h|3h|tomorrow|monday|5h|2d` and `/settle`.
 
@@ -31,6 +33,6 @@ The first line shows the project name (with a pin icon when pinned; click it to 
 
 Enable it under Settings → Sidebar view → Inbox. It works per workspace and covers top-level agents only; subagents and background helpers are left out.
 
-State is kept by the plugin's server side in `~/.paseo/plugin-data/paseo-inbox/state.json` on the daemon host. It never writes Paseo's agent data and sends nothing to agent providers or any other service. Events are recorded while no client is open, and state syncs across all connected clients.
+State is kept by the plugin's server side in `~/.paseo/plugin-data/paseo-inbox/state.json` on the daemon host. Apart from the Archived header's archive-all button, it never writes Paseo's agent data and sends nothing to agent providers or any other service. Events are recorded while no client is open, and state syncs across all connected clients.
 
 Paseo does not distinguish an agent asking a question from one waiting for approval, so both wake a snoozed agent early.

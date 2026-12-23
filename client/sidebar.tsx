@@ -1,11 +1,11 @@
 // Inbox sidebar view: replaces Paseo's default sidebar list and groups workspaces into Pinned, Inbox, Running, Snoozed and Archived.
-// State comes from the plugin server (subscription push); this view only reads it and sends actions, never writing Paseo's agent data.
-// Layout, statuses, hover actions and snooze presets follow t3code. Differences: opening an agent does not mark it read, and buttons are icon-only.
+// State comes from the plugin server (subscription push); this view only reads it and sends actions. Only the Archived header's bin writes Paseo's archive.
+// Layout, statuses, hover actions and snooze presets follow t3code. Differences: an unread agent is marked read after being open for a while (it stays in the inbox until ✓), and buttons are icon-only.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Animated, Easing, Platform, Pressable, Text, TextInput, View, type LayoutChangeEvent } from "react-native";
 import type { PluginSidebarViewProps, WorkspaceRef } from "@getpaseo/plugin/client";
-import { useRpc, useSubscription, useWorkspace, useWorkspaces } from "@getpaseo/plugin/client";
-import { Icon, ScrollView } from "@getpaseo/plugin/client/ui";
+import { copyText as copyToClipboard, Icon, ScrollView, useToast } from "@getpaseo/plugin/client/ui";
+import { openExternalUrl, usePaseo, useRpc, useSubscription, useWorkspace, useWorkspaces } from "@getpaseo/plugin/client";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { actionRpc, stateSubscription, type InboxOp, type InboxStateMap } from "../shared/contract";
 import {
@@ -17,13 +17,17 @@ import {
   customSnoozeUntil,
   applyOp,
   isListed,
+  isUnread,
   recedes,
   relativeTime,
   resolveSnoozePresets,
   rowStatus,
   sectionOf,
   snoozeWakeLabel,
+  pullRequestBadge,
   sortKey,
+  type BadgeTone,
+  type PullRequestBadge,
 } from "../shared/inbox";
 import { tween, useMountAnim, useToggleAnim, webTransition } from "./anim";
 
@@ -37,18 +41,36 @@ const SECTION_TITLE: Record<Section, string> = {
 // Like t3code: Archived shows 10 at first, and "Show more" adds 25 at a time.
 const SETTLED_INITIAL = 10;
 const SETTLED_PAGE = 25;
+/** An unread agent you have open is marked read after this long. */
+const READ_AFTER_MS = 5000;
 const SHELVES: readonly Section[] = ["working", "snoozed", "settled"];
 const FONT = { title: 14, meta: 12, section: 13, chip: 12 };
 /** Fixed height for the first line, so swapping status text and hover buttons keeps the row height. */
 const LINE1_H = 28;
+/** GitHub's merged-PR purple (not the theme accent, which reads as gold in some themes). */
+const PR_MERGED = "#a371f7";
 const ACTION_BOX = 24;
 const CHIP_H = 30;
 
-// Declare only the DOM features in use (plugins have no DOM type library).
+// Declare only the DOM features in use (plugins have no DOM type library; `document` exists only on web).
+declare const document: unknown;
+interface DomEvent {
+  preventDefault(): void;
+  clientX: number;
+  clientY: number;
+  key?: string;
+}
+interface DomRect {
+  left: number;
+  top: number;
+}
 interface DomNode {
-  addEventListener(type: string, fn: () => void): void;
-  removeEventListener(type: string, fn: () => void): void;
+  addEventListener(type: string, fn: (ev: DomEvent) => void): void;
+  removeEventListener(type: string, fn: (ev: DomEvent) => void): void;
   setAttribute(name: string, value: string): void;
+  getBoundingClientRect(): DomRect;
+  /** Only on the document. */
+  visibilityState?: string;
 }
 function asDom(node: unknown): DomNode | null {
   const n = node as Partial<DomNode> | null;
@@ -73,6 +95,49 @@ function useHover(): [React.RefObject<View | null>, boolean] {
     };
   }, []);
   return [ref, hovered];
+}
+
+/** Web right-click: replaces the browser's own menu with a handler given the click position. No-op where there is no DOM (mobile uses long-press). */
+function useContextMenu(ref: React.RefObject<View | null>, onOpen: (clientX: number, clientY: number) => void) {
+  const latest = useRef(onOpen);
+  latest.current = onOpen;
+  useEffect(() => {
+    if (Platform.OS !== "web") return;
+    const el = asDom(ref.current);
+    if (!el) return;
+    const fn = (ev: DomEvent) => {
+      ev.preventDefault();
+      latest.current(ev.clientX, ev.clientY);
+    };
+    el.addEventListener("contextmenu", fn);
+    return () => el.removeEventListener("contextmenu", fn);
+  }, [ref]);
+}
+
+/**
+ * The workspace's pull request as Paseo's daemon reports it. The plugin's workspace snapshot has no PR, so this reads Paseo's own workspace record:
+ * fetched once when the row mounts, then kept current by the daemon's workspace updates.
+ */
+function usePullRequest(wsRef: WorkspaceRef): PullRequestBadge | null {
+  const paseo = usePaseo();
+  const [badge, setBadge] = useState<PullRequestBadge | null>(null);
+  useEffect(() => {
+    const handle = paseo.workspaces.ref(wsRef);
+    let alive = true;
+    const read = () => {
+      if (!alive) return;
+      const next = pullRequestBadge(handle.current()?.githubRuntime?.pullRequest);
+      setBadge((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+    };
+    // A handle made from an id has no record until it is fetched.
+    void handle.refresh().then(read, () => {});
+    const unsubscribe = handle.subscribe(read);
+    return () => {
+      alive = false;
+      unsubscribe();
+    };
+  }, [paseo, wsRef.key]);
+  return badge;
 }
 
 function useNow(intervalMs: number): number {
@@ -125,17 +190,42 @@ export function InboxSidebar(props: PluginSidebarViewProps) {
   const act = useCallback<Act>(
     (ids, op, until) => {
       if (!ids.length) return;
-      // Update locally first so the UI responds at once; the state pushed back by the server replaces it.
-      const t = Date.now();
-      setState((prev) => {
-        const next = { ...prev };
-        for (const id of ids) next[id] = applyOp(prev[id] ?? {}, op, t, until);
-        return next;
-      });
+      // Purge is a Paseo archive; the archive hook pushes the resulting state back instead.
+      if (op !== "purge") {
+        const t = Date.now();
+        setState((prev) => {
+          const next = { ...prev };
+          for (const id of ids) next[id] = applyOp(prev[id] ?? {}, op, t, until);
+          return next;
+        });
+      }
       void call({ workspaceIds: ids, op, until }).catch(() => {});
     },
     [call],
   );
+
+  // Viewing an unread agent for READ_AFTER_MS marks it read (it stays in the inbox). On web the clock only runs while the window is visible.
+  const activeId = props.active.workspace?.id ?? null;
+  const activeUnread = activeId != null && isUnread(state[activeId]);
+  useEffect(() => {
+    if (!activeId || !activeUnread) return;
+    const doc = asDom(typeof document === "undefined" ? null : document);
+    // Each arm() supersedes earlier timers.
+    let generation = 0;
+    const arm = () => {
+      const mine = ++generation;
+      if (doc?.visibilityState === "hidden") return;
+      setTimeout(() => {
+        if (mine === generation) act([activeId], "read");
+      }, READ_AFTER_MS);
+    };
+    arm();
+    doc?.addEventListener("visibilitychange", arm);
+    return () => {
+      generation++;
+      doc?.removeEventListener("visibilitychange", arm);
+    };
+  }, [activeId, activeUnread, act]);
 
   const groups = useWorkspaces({
     where: isListed,
@@ -153,21 +243,52 @@ export function InboxSidebar(props: PluginSidebarViewProps) {
   }, [groups]);
 
   const colors = useMemo(() => overlays(theme), [theme]);
+  // Right-click menu: a floating layer over the list, positioned where the click happened.
+  const rootRef = useRef<View | null>(null);
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  const [menu, setMenu] = useState<MenuState | null>(null);
+  const openMenu = useCallback((clientX: number, clientY: number, items: MenuEntry[]) => {
+    const rect = asDom(rootRef.current)?.getBoundingClientRect();
+    setMenu({ x: clientX - (rect?.left ?? 0), y: clientY - (rect?.top ?? 0), items });
+  }, []);
   // Running, Snoozed and Archived are drawers pinned to the bottom of the sidebar; Running starts expanded, the other two collapsed.
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({ working: false, snoozed: true, settled: true });
   const firstShelf = SHELVES.find((sec) => (bySection.get(sec)?.length ?? 0) > 0);
   // For "Archive all", rows slide out one after another, then everything is committed at once.
   const [sweeping, setSweeping] = useState<ReadonlySet<string>>(new Set());
   const [settledShown, setSettledShown] = useState(SETTLED_INITIAL);
+  const sectionTrailing = (section: Section, refs: readonly WorkspaceRef[]): React.ReactNode => {
+    if (section !== "inbox" && section !== "settled") return null;
+    const ids = refs.map((r) => r.id);
+    if (ids.length === 0) return null;
+    if (section === "inbox") {
+      return (
+        <IconButton
+          theme={theme}
+          hoverBg={colors.hover}
+          icon="CheckCheck"
+          label="Mark all done (archive)"
+          onPress={() => {
+            setSweeping(new Set(ids));
+            setTimeout(() => {
+              act(ids, "settle");
+              setSweeping(new Set());
+            }, Math.min(ids.length, 8) * 35 + 220);
+          }}
+        />
+      );
+    }
+    return <PurgeButton theme={theme} colors={colors} count={ids.length} onPurge={() => act(ids, "purge")} />;
+  };
 
   return (
+    <View ref={rootRef} style={{ flex: 1 }} onLayout={(ev) => setSize(ev.nativeEvent.layout)}>
     <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, paddingTop: 4, paddingBottom: 12 }}>
       {SECTION_ORDER.map((section) => {
         const refs = bySection.get(section) ?? [];
         if (refs.length === 0 && section !== "inbox") return null;
         const isCollapsed = collapsed[section] ?? false;
         const shown = section === "settled" ? refs.slice(0, settledShown) : refs;
-        const inboxIds = section === "inbox" ? refs.map((r) => r.id) : [];
         return (
           <View key={section} style={section === firstShelf ? { marginTop: "auto", paddingTop: 8 } : { marginTop: 8 }}>
             <SectionHeader
@@ -177,23 +298,7 @@ export function InboxSidebar(props: PluginSidebarViewProps) {
               count={refs.length}
               collapsed={isCollapsed}
               onToggle={() => setCollapsed((c) => ({ ...c, [section]: !isCollapsed }))}
-              trailing={
-                section === "inbox" && inboxIds.length > 0 ? (
-                  <IconButton
-                    theme={theme}
-                    hoverBg={colors.hover}
-                    icon="CheckCheck"
-                    label="Mark all done (archive)"
-                    onPress={() => {
-                      setSweeping(new Set(inboxIds));
-                      setTimeout(() => {
-                        act(inboxIds, "settle");
-                        setSweeping(new Set());
-                      }, Math.min(inboxIds.length, 8) * 35 + 220);
-                    }}
-                  />
-                ) : null
-              }
+              trailing={sectionTrailing(section, refs)}
             />
             {!isCollapsed ? (
               <SectionBody>
@@ -209,6 +314,7 @@ export function InboxSidebar(props: PluginSidebarViewProps) {
                     now={now}
                     colors={colors}
                     sweepDelay={sweeping.has(ref.id) ? Math.min(i, 8) * 35 : null}
+                    openMenu={openMenu}
                   />
                 ))}
                 {refs.length > shown.length ? (
@@ -228,6 +334,8 @@ export function InboxSidebar(props: PluginSidebarViewProps) {
         );
       })}
     </ScrollView>
+    {menu ? <MenuLayer theme={theme} colors={colors} menu={menu} size={size} onClose={() => setMenu(null)} /> : null}
+    </View>
   );
 }
 
@@ -274,6 +382,43 @@ function SectionHeader({
   );
 }
 
+/** Two-step confirmation so a bulk Paseo archive can't be triggered by one stray click. */
+function PurgeButton({
+  theme,
+  colors,
+  count,
+  onPurge,
+}: {
+  theme: PluginTheme;
+  colors: Colors;
+  count: number;
+  onPurge: () => void;
+}) {
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    if (!armed) return;
+    const t = setTimeout(() => setArmed(false), 4000);
+    return () => clearTimeout(t);
+  }, [armed]);
+  return (
+    <IconButton
+      theme={theme}
+      hoverBg={armed ? colors.active : colors.hover}
+      icon={armed ? "Check" : "Trash2"}
+      label={armed ? `Confirm archive of ${count} in Paseo` : `Archive all ${count} in Paseo`}
+      selected={armed}
+      onPress={() => {
+        if (!armed) {
+          setArmed(true);
+          return;
+        }
+        setArmed(false);
+        onPurge();
+      }}
+    />
+  );
+}
+
 /** Drawer content fades and slides in when expanded. */
 function SectionBody({ children }: { children: React.ReactNode }) {
   const v = useMountAnim(180);
@@ -307,8 +452,8 @@ function EmptyInbox({ theme }: { theme: PluginTheme }) {
 }
 
 /**
- * One row = a t3code card: the first line has the project name (with a pin icon when pinned) and the status on the right; the second line is the title.
- * On hover the status is replaced by two icons: snooze and done (Archived shows move to inbox; Snoozed shows wake now).
+ * One row = a t3code card: the first line has the title (with a pin icon when pinned) and the status on the right; the second line has the project on the left and the PR on the right.
+ * Everything opens the workspace except the PR chip (opens it on the forge) and the pin / hover buttons. On hover the status is replaced by two icons: snooze and done (Archived shows move to inbox; Snoozed shows wake now).
  */
 function Row({
   wsRef,
@@ -319,6 +464,7 @@ function Row({
   now,
   colors,
   sweepDelay,
+  openMenu,
 }: {
   wsRef: WorkspaceRef;
   section: Section;
@@ -328,6 +474,7 @@ function Row({
   now: number;
   colors: Colors;
   sweepDelay: number | null;
+  openMenu: (clientX: number, clientY: number, items: MenuEntry[]) => void;
 }) {
   const { theme } = props;
   const ws = useWorkspace(wsRef);
@@ -370,6 +517,16 @@ function Row({
     };
   }, [sweepDelay, leave]);
 
+  const badge = usePullRequest(wsRef);
+  const toast = useToast();
+  const copy = (text: string, done: string) => void copyToClipboard(text).then(() => toast.show(done), () => toast.error("Copy failed"));
+  // Filled in below, once the workspace is known; read when the menu opens.
+  const menuItems = useRef<() => MenuEntry[]>(() => []);
+  useContextMenu(ref, (x, y) => {
+    setSnoozeOpen(false);
+    openMenu(x, y, menuItems.current());
+  });
+
   if (!ws) return null;
 
   const e = state[ws.id];
@@ -380,6 +537,21 @@ function Row({
   const showActions = (hovered || expanded || snoozeOpen) && !leaving;
   const pinned = section === "pinned";
   const muted = theme.colors.foregroundMuted;
+  const open = () => props.navigation.openWorkspace(wsRef);
+  const toggleExpanded = () => setExpanded((v) => !v);
+
+  menuItems.current = () => [
+    { icon: "Copy", label: "Copy path", onPress: () => copy(ws.directory, "Path copied") },
+    ...(ws.branch ? [{ icon: "Copy", label: "Copy branch name", onPress: () => copy(ws.branch!, "Branch name copied") }] : []),
+    ...(badge ? [{ icon: "ExternalLink", label: "Open pull request", onPress: () => void openExternalUrl(badge.url) }] : []),
+    isUnread(e)
+      ? { icon: "MailOpen", label: "Mark as read", onPress: () => act([ws.id], "read") }
+      : { icon: "Mail", label: "Mark as unread", onPress: () => act([ws.id], "unread") },
+    pinned
+      ? { icon: "PinOff", label: "Unpin", onPress: () => exit("unpin") }
+      : { icon: "Pin", label: "Pin to top", onPress: () => exit("pin") },
+    { icon: "Archive", label: "Archive workspace", onPress: () => exit("purge") },
+  ];
 
   const onLayout = (ev: LayoutChangeEvent) => {
     if (!leaving) setHeight(ev.nativeEvent.layout.height);
@@ -400,20 +572,24 @@ function Row({
   } else if (status) {
     const c = toneColor(theme, status.tone);
     slot = (
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 4 }}>
+      <Pressable accessibilityRole="button" accessibilityLabel={title} onPress={open} onLongPress={toggleExpanded} style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 4 }}>
         {status.spin ? <Spinning name={status.icon} color={c} /> : <Icon name={status.icon} size={13} color={c} />}
         <Text style={{ color: c, fontSize: FONT.meta, fontWeight: "500" }}>{status.text}</Text>
-      </View>
+      </Pressable>
     );
   } else if (section === "snoozed" && e?.snoozedUntil) {
     slot = (
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 4 }}>
+      <Pressable accessibilityRole="button" accessibilityLabel={title} onPress={open} onLongPress={toggleExpanded} style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 4 }}>
         <Icon name="AlarmClock" size={13} color={muted} />
         <Text style={{ color: muted, fontSize: FONT.meta }}>{snoozeWakeLabel(e.snoozedUntil, now)}</Text>
-      </View>
+      </Pressable>
     );
   } else {
-    slot = <Text style={{ color: muted, fontSize: FONT.meta, paddingHorizontal: 4 }}>{relativeTime(activityTime(ws, e), now)}</Text>;
+    slot = (
+      <Pressable accessibilityRole="button" accessibilityLabel={title} onPress={open} onLongPress={toggleExpanded} style={{ paddingHorizontal: 4 }}>
+        <Text style={{ color: muted, fontSize: FONT.meta }}>{relativeTime(activityTime(ws, e), now)}</Text>
+      </Pressable>
+    );
   }
 
   return (
@@ -441,7 +617,7 @@ function Row({
             webTransition,
           ]}
         >
-          {/* First line: pin + project name, status / action buttons on the right (buttons sit outside the row Pressable so hover isn't lost). */}
+          {/* First line: pin + title, status / action buttons on the right (buttons sit outside the row Pressables so hover isn't lost). Read and running titles are dimmed (t3code's recede). */}
           <View style={{ flexDirection: "row", alignItems: "center", paddingLeft: 10, paddingRight: 4, paddingTop: 2, height: LINE1_H }}>
             {pinned ? (
               <IconButton theme={theme} hoverBg={colors.active} icon="Pin" label="Unpin" size={12} box={20} onPress={() => exit("unpin")} />
@@ -449,36 +625,39 @@ function Row({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={title}
-              onPress={() => props.navigation.openWorkspace(wsRef)}
-              onLongPress={() => setExpanded((v) => !v)}
+              onPress={open}
+              onLongPress={toggleExpanded}
               style={{ flex: 1, minWidth: 0, alignSelf: "stretch", justifyContent: "center" }}
+            >
+              <Text
+                numberOfLines={1}
+                style={{
+                  color: theme.colors.foreground,
+                  opacity: section === "working" ? 0.7 : faded ? 0.75 : 1,
+                  fontSize: FONT.title,
+                  fontWeight: faded ? "400" : "500",
+                }}
+              >
+                {title}
+              </Text>
+            </Pressable>
+            <View style={{ flexDirection: "row", alignItems: "center", height: LINE1_H }}>{slot}</View>
+          </View>
+          {/* Second line: project on the left (opens the workspace, stretching to the PR chip) and the PR on the right (opens it on the forge). */}
+          <View style={{ flexDirection: "row", alignItems: "center", paddingLeft: 10, paddingBottom: 6 }}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={title}
+              onPress={open}
+              onLongPress={toggleExpanded}
+              style={{ flex: 1, minWidth: 0, justifyContent: "center" }}
             >
               <Text numberOfLines={1} style={{ color: muted, fontSize: FONT.meta, opacity: section === "working" ? 0.7 : 1 }}>
                 {ws.projectDisplayName}
               </Text>
             </Pressable>
-            <View style={{ flexDirection: "row", alignItems: "center", height: LINE1_H }}>{slot}</View>
+            {badge ? <PullRequestChip theme={theme} badge={badge} /> : null}
           </View>
-          {/* Second line: title. Read and running rows are dimmed (t3code's recede). */}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={title}
-            onPress={() => props.navigation.openWorkspace(wsRef)}
-            onLongPress={() => setExpanded((v) => !v)}
-            style={{ paddingLeft: 10, paddingRight: 10, paddingBottom: 7 }}
-          >
-            <Text
-              numberOfLines={1}
-              style={{
-                color: theme.colors.foreground,
-                opacity: section === "working" ? 0.7 : faded ? 0.75 : 1,
-                fontSize: FONT.title,
-                fontWeight: faded ? "400" : "500",
-              }}
-            >
-              {title}
-            </Text>
-          </Pressable>
         </View>
         {snoozeOpen ? (
           <SnoozeChips
@@ -508,6 +687,149 @@ function Spinning({ name, color }: { name: string; color: string }) {
   return (
     <Animated.View style={{ transform: [{ rotate }] }}>
       <Icon name={name} size={13} color={color} />
+    </Animated.View>
+  );
+}
+
+/** Second-line right chip: the pull request's state icon, number and CI result; clicking opens it on the forge. Padding reaches the row's right edge, so the area right of the number is part of the chip. */
+function PullRequestChip({ theme, badge }: { theme: PluginTheme; badge: PullRequestBadge }) {
+  const muted = theme.colors.foregroundMuted;
+  const color = badgeColor(theme, badge.tone);
+  return (
+    <Pressable
+      accessibilityRole="link"
+      accessibilityLabel={`Pull request ${badge.number ?? ""}`.trim()}
+      onPress={() => void openExternalUrl(badge.url)}
+      style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingLeft: 8, paddingRight: 10, paddingTop: 2, paddingBottom: 2 }}
+    >
+      <Icon name={badge.icon} size={13} color={color} />
+      {badge.number != null ? <Text style={{ color: badge.tone === "merged" ? color : muted, fontSize: FONT.meta }}>{badge.number}</Text> : null}
+      {badge.checks ? (
+        <>
+          <Text style={{ color: muted, fontSize: FONT.meta }}>·</Text>
+          <Icon name={badge.checks.icon} size={13} color={badgeColor(theme, badge.checks.tone)} />
+        </>
+      ) : null}
+    </Pressable>
+  );
+}
+
+function badgeColor(theme: PluginTheme, tone: BadgeTone): string {
+  const c = theme.colors;
+  if (tone === "success") return c.statusSuccess;
+  if (tone === "failure") return c.statusDanger;
+  if (tone === "pending") return c.statusWarning;
+  if (tone === "merged") return PR_MERGED;
+  return c.foregroundMuted;
+}
+
+interface MenuEntry {
+  icon: string;
+  label: string;
+  onPress: () => void;
+}
+
+interface MenuState {
+  /** Position inside the sidebar, where the right-click happened. */
+  x: number;
+  y: number;
+  items: MenuEntry[];
+}
+
+const MENU_W = 210;
+const MENU_ITEM_H = 30;
+
+/** Right-click menu: floats over the list at the click, kept inside the sidebar. A click anywhere else, Escape or another right-click closes it. */
+function MenuLayer({
+  theme,
+  colors,
+  menu,
+  size,
+  onClose,
+}: {
+  theme: PluginTheme;
+  colors: Colors;
+  menu: MenuState;
+  size: { width: number; height: number };
+  onClose: () => void;
+}) {
+  const v = useMountAnim(120);
+  const backdrop = useRef<View | null>(null);
+  useEffect(() => {
+    if (Platform.OS !== "web") return;
+    const away = asDom(backdrop.current);
+    const doc = asDom(typeof document === "undefined" ? null : document);
+    const swallow = (ev: DomEvent) => {
+      ev.preventDefault();
+      onClose();
+    };
+    const escape = (ev: DomEvent) => {
+      if (ev.key === "Escape") onClose();
+    };
+    away?.addEventListener("contextmenu", swallow);
+    doc?.addEventListener("keydown", escape);
+    return () => {
+      away?.removeEventListener("contextmenu", swallow);
+      doc?.removeEventListener("keydown", escape);
+    };
+  }, [onClose]);
+  const height = menu.items.length * MENU_ITEM_H + 10;
+  const left = Math.max(6, Math.min(menu.x, size.width - MENU_W - 6));
+  const top = Math.max(6, Math.min(menu.y, size.height - height - 6));
+  return (
+    <>
+      <Pressable ref={backdrop} accessibilityLabel="Close menu" onPress={onClose} style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }} />
+      <Animated.View
+        style={{
+          position: "absolute",
+          left,
+          top,
+          width: MENU_W,
+          opacity: v,
+          padding: 4,
+          borderRadius: 10,
+          borderWidth: 1,
+          borderColor: theme.colors.border,
+          backgroundColor: theme.colors.surface1,
+          boxShadow: "0 8px 24px rgba(0,0,0,0.25)",
+        }}
+      >
+        {menu.items.map((it) => (
+          <MenuItem
+            key={it.label}
+            theme={theme}
+            colors={colors}
+            item={it}
+            onPress={() => {
+              onClose();
+              it.onPress();
+            }}
+          />
+        ))}
+      </Animated.View>
+    </>
+  );
+}
+
+function MenuItem({ theme, colors, item, onPress }: { theme: PluginTheme; colors: Colors; item: MenuEntry; onPress: () => void }) {
+  const [ref, hover] = useHover();
+  const fg = hover ? theme.colors.foreground : theme.colors.foregroundMuted;
+  return (
+    <Animated.View ref={ref}>
+      <Pressable
+        accessibilityRole="menuitem"
+        accessibilityLabel={item.label}
+        onPress={onPress}
+        style={[
+          { height: 30, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 8, borderRadius: 6, backgroundColor: hover ? colors.hover : "transparent" },
+          webTransition,
+        ]}
+      >
+        <Icon name={item.icon} size={14} color={fg} />
+        <Text numberOfLines={1} style={{ color: fg, fontSize: FONT.chip + 1 }}>
+          {item.label}
+        </Text>
+      </Pressable>
     </Animated.View>
   );
 }
