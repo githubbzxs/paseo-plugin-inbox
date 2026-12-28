@@ -8,7 +8,7 @@ Inbox Panel replaces the Paseo sidebar with an email-style inbox of agents, mode
 - **Snoozed**: agents you snoozed. When the snooze ends they return to the inbox as unread (or back to Pinned if pinned). A failure or approval request wakes them early; simply finishing does not.
 - **Settled**: agents you settled, plus read agents with no activity for 7 days. An agent returns to the inbox when it starts running again or needs attention.
 
-Running, Snoozed and Settled are drawers at the bottom of the sidebar. Running starts expanded; Snoozed and Settled start collapsed.
+Pinned and Inbox are plain lists with no section heading and nothing to collapse. Running, Snoozed and Settled are drawers at the bottom of the sidebar. Running starts expanded; Snoozed and Settled start collapsed.
 
 ## Finished vs settled
 

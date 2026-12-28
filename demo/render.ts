@@ -48,15 +48,16 @@ const HOSTS = [
   { serverId: "studio", label: "Studio", status: "online" as const },
 ];
 
-const SECTION_TITLE: Record<Section, string> = {
-  pinned: "Pinned",
-  inbox: "Inbox",
+const SHELVES = ["working", "snoozed", "settled"] as const;
+type Shelf = (typeof SHELVES)[number];
+const SECTION_TITLE: Record<Shelf, string> = {
   working: "Running",
   snoozed: "Snoozed",
   settled: "Settled",
 };
-
-const SHELVES: readonly Section[] = ["working", "snoozed", "settled"];
+function isShelf(section: Section): section is Shelf {
+  return (SHELVES as readonly Section[]).includes(section);
+}
 
 function makeWs(
   id: string,
@@ -386,7 +387,7 @@ export interface SectionSpec {
   shown?: readonly string[];
   /** Section header count; 0 hides the section (except the always-visible Inbox). Defaults to the real count. */
   total?: number;
-  /** Snoozed and Settled start collapsed; Pinned, Inbox and Running start open. */
+  /** Drawer sections only (Running, Snoozed, Settled): Snoozed and Settled start collapsed; Running and the plain Pinned/Inbox lists never collapse. */
   collapsed?: boolean;
   flags?: Readonly<Record<string, RowFlags>>;
 }
@@ -608,7 +609,8 @@ export function renderPanel(fx: Fixture, spec: PanelSpec, now = NOW) {
     const total = secSpec.total ?? orderedRows.length;
     if (total === 0 && section !== "inbox") continue;
 
-    const collapsed = secSpec.collapsed ?? (section === "snoozed" || section === "settled");
+    const shelf = isShelf(section);
+    const collapsed = shelf && (secSpec.collapsed ?? (section === "snoozed" || section === "settled"));
     const rows: SectionRow[] = [];
     if (secSpec.shown) {
       for (const id of secSpec.shown) {
@@ -619,9 +621,8 @@ export function renderPanel(fx: Fixture, spec: PanelSpec, now = NOW) {
       for (const row of orderedRows) rows.push(row);
     }
 
-    const isShelf = SHELVES.includes(section);
     let shelfStart = false;
-    if (isShelf && !shelfStarted && total > 0) {
+    if (shelf && !shelfStarted && total > 0) {
       shelfStart = true;
       shelfStarted = true;
     }
@@ -632,15 +633,16 @@ export function renderPanel(fx: Fixture, spec: PanelSpec, now = NOW) {
       trailing = `<button class="icon-btn" type="button" title="${esc(label)}" aria-label="${esc(label)}">${icon("Trash2", 16)}</button>`;
     }
 
-    const title = SECTION_TITLE[section];
-    const header = `<div class="section-head">
-        <button class="section-toggle" type="button" aria-label="${collapsed ? "Expand" : "Collapse"} ${title}">
+    const header = shelf
+      ? `<div class="section-head">
+        <button class="section-toggle" type="button" aria-label="${collapsed ? "Expand" : "Collapse"} ${SECTION_TITLE[section]}">
           <span class="chevron">${icon("ChevronDown", 14)}</span>
-          <span class="section-title">${title}</span>
+          <span class="section-title">${SECTION_TITLE[section]}</span>
           <span class="section-count">${total}</span>
         </button>
         ${trailing}
-      </div>`;
+      </div>`
+      : "";
 
     let body = "";
     if (!collapsed) {

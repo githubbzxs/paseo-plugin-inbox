@@ -15,10 +15,12 @@ async function main() {
   const catalogue = renderCataloguePage();
   const settledCount = orderedSections(fixture).settled.length;
 
-  for (const label of ["Pinned", "Inbox", "Running", "Snoozed", "Settled"]) {
-    assert.ok(sidebar.includes(label), `sidebar source is missing section label: ${label}`);
-    assert.ok(demo.includes(label), `demo page is missing section label: ${label}`);
+  for (const label of ["Running", "Snoozed", "Settled"]) {
+    assert.ok(sidebar.includes(label), `sidebar source is missing drawer label: ${label}`);
+    assert.ok(demo.includes(label), `demo page is missing drawer label: ${label}`);
   }
+  assert.ok(!demo.includes('section-title">Pinned'), "Pinned has no section heading");
+  assert.ok(!demo.includes('section-title">Inbox'), "Inbox has no section heading");
   for (const label of ["Needs you", "Failed", "Woke"]) {
     assert.ok(shared.includes(label), `shared inbox logic is missing status label: ${label}`);
     assert.ok(demo.includes(label), `demo page is missing status label: ${label}`);

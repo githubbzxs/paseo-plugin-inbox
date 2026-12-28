@@ -33,19 +33,21 @@ import {
 } from "../shared/inbox";
 import { tween, useMountAnim, useToggleAnim, webTransition } from "./anim";
 
-const SECTION_TITLE: Record<Section, string> = {
-  pinned: "Pinned",
-  inbox: "Inbox",
+const SHELVES = ["working", "snoozed", "settled"] as const;
+type Shelf = (typeof SHELVES)[number];
+const SECTION_TITLE: Record<Shelf, string> = {
   working: "Running",
   snoozed: "Snoozed",
   settled: "Settled",
 };
+function isShelf(section: Section): section is Shelf {
+  return (SHELVES as readonly Section[]).includes(section);
+}
 // Like t3code: Settled shows 10 at first, and "Show more" adds 25 at a time.
 const SETTLED_INITIAL = 10;
 const SETTLED_PAGE = 25;
 /** An unread agent you have open is marked read after this long. */
 const READ_AFTER_MS = 5000;
-const SHELVES: readonly Section[] = ["working", "snoozed", "settled"];
 const FONT = { title: 14, meta: 12, section: 13, chip: 12 };
 /** Secondary body tone: softer than the title, stronger than the muted metadata. */
 const BODY_TEXT_OPACITY = 0.82;
@@ -342,7 +344,7 @@ export function InboxSidebar(props: PluginSidebarViewProps) {
       setMenu({ x: clientX - pageX, y: clientY - pageY, ...content, rowId });
     });
   }, []);
-  // Running, Snoozed and Settled are drawers pinned to the bottom of the sidebar; Running starts expanded, the other two collapsed.
+  // Pinned and Inbox are plain lists with no heading. Running, Snoozed and Settled are collapsible drawers pinned to the bottom of the sidebar; Running starts expanded, the other two collapsed.
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({ working: false, snoozed: true, settled: true });
   const firstShelf = SHELVES.find((sec) => (bySection.get(sec)?.length ?? 0) > 0);
   const [settledShown, setSettledShown] = useState(SETTLED_INITIAL);
@@ -377,19 +379,22 @@ export function InboxSidebar(props: PluginSidebarViewProps) {
       {SECTION_ORDER.map((section) => {
         const refs = bySection.get(section) ?? [];
         if (refs.length === 0 && section !== "inbox") return null;
-        const isCollapsed = collapsed[section] ?? false;
+        const shelf = isShelf(section);
+        const isCollapsed = shelf && (collapsed[section] ?? false);
         const shown = section === "settled" ? refs.slice(0, settledShown) : refs;
         return (
           <View key={section} style={section === firstShelf ? { marginTop: "auto", paddingTop: 8 } : { marginTop: 8 }}>
-            <SectionHeader
-              theme={theme}
-              colors={colors}
-              title={SECTION_TITLE[section]}
-              count={refs.length}
-              collapsed={isCollapsed}
-              onToggle={() => setCollapsed((c) => ({ ...c, [section]: !isCollapsed }))}
-              trailing={sectionTrailing(section, refs)}
-            />
+            {shelf ? (
+              <SectionHeader
+                theme={theme}
+                colors={colors}
+                title={SECTION_TITLE[section]}
+                count={refs.length}
+                collapsed={isCollapsed}
+                onToggle={() => setCollapsed((c) => ({ ...c, [section]: !isCollapsed }))}
+                trailing={sectionTrailing(section, refs)}
+              />
+            ) : null}
             {!isCollapsed ? (
               <SectionBody>
                 {section === "inbox" && refs.length === 0 ? <EmptyInbox theme={theme} /> : null}
