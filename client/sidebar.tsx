@@ -8,7 +8,7 @@ import { copyText as copyToClipboard, Icon, ScrollView, useToast } from "@getpas
 import { openExternalUrl, useAgents, useHosts, usePaseo, useRpc, useSettings, useSubscription, useWorkspace, useWorkspaces } from "@getpaseo/plugin/client";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { actionRpc, prefsSettings, stateSubscription, type InboxOp, type InboxStateMap, type Prefs, type UpdateMode } from "../shared/contract";
-import { lastUserPrompt, resolveUpdateDisplay, showsUpdatePanel, updateModeOf, type UpdateDisplay } from "../shared/update";
+import { lastUserPrompt, resolveUpdateDisplay, showsRunningPanel, showsUpdatePanel, updateModeOf, type UpdateDisplay } from "../shared/update";
 import {
   SECTION_ORDER,
   type Section,
@@ -980,7 +980,8 @@ function Row({
   const settling = isSettling(ws, e);
   const faded = recedes(ws, e, section);
   const updateDisplay = showsUpdatePanel(section, updateMode) ? resolveUpdateDisplay(e?.update, updateMode) : null;
-  const inPanel = updateDisplay != null || section === "working";
+  const inRunningPanel = showsRunningPanel(section, updateMode);
+  const inPanel = updateDisplay != null || inRunningPanel;
   const unread = isUnread(e);
   const titleWeight = faded && !(updateMode !== "none" && unread) ? "400" : "500";
   const title = ws.title?.trim() || ws.name || "Untitled";
@@ -1165,7 +1166,7 @@ function Row({
               onOpen={open}
               menuButton={rowMenu(true)}
             />
-          ) : section === "working" ? (
+          ) : inRunningPanel ? (
             <RunningPanel
               wsRef={wsRef}
               lastPromptAt={ws.lastPromptAt}

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { fixture, NOW, orderedSections, renderCataloguePage, renderDemoPage } from "../demo/render";
+import { fixture, NOW, orderedSections, renderCataloguePage, renderDemoPage, renderPanel } from "../demo/render";
 import { applyOp } from "../shared/inbox";
 
 async function main() {
@@ -57,6 +57,9 @@ async function main() {
     /<div class="update-panel">[\s\S]*?Upgrade staging to Postgres 17[\s\S]*?class="update-meta">[\s\S]*?class="meta-line project"/.test(demo),
     "running cards put metadata in the shared footer",
   );
+  const minimal = renderPanel(fixture, { updateMode: "none" });
+  assert.ok(!minimal.includes('class="update-panel"'), "minimal mode hides running cards");
+  assert.ok(minimal.includes('class="row-bottom'), "minimal running rows use the compact metadata line");
   assert.ok(catalogue.includes('id="updates"'), "catalogue includes the update panel frame");
   assert.ok(!demo.includes("rstacruz"), "demo fixture uses generic project names");
   for (const label of [

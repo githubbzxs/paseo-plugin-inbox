@@ -317,6 +317,11 @@ export function showsUpdatePanel(section: Section, mode: UpdateMode) {
   return mode !== "none" && section !== "working";
 }
 
+/** Running rows show the prompt card everywhere except Minimal mode. */
+export function showsRunningPanel(section: Section, mode: UpdateMode) {
+  return section === "working" && mode !== "none";
+}
+
 /** Existing saved prefs may omit updateMode; treat that as the default message view. */
 export function updateModeOf(prefs: Pick<Prefs, "updateMode"> | undefined) {
   const mode = prefs?.updateMode;

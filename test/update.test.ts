@@ -18,6 +18,7 @@ import {
   parseSummaryResponse,
   resolveCompletedTurn,
   resolveUpdateDisplay,
+  showsRunningPanel,
   showsUpdatePanel,
   updateModeOf,
 } from "../shared/update";
@@ -240,6 +241,10 @@ import {
   assert.equal(showsUpdatePanel("settled", "fallback"), true);
   assert.equal(showsUpdatePanel("working", "recap"), false);
   assert.equal(showsUpdatePanel("inbox", "none"), false);
+  assert.equal(showsRunningPanel("working", "fallback"), true);
+  assert.equal(showsRunningPanel("working", "recap"), true);
+  assert.equal(showsRunningPanel("working", "none"), false);
+  assert.equal(showsRunningPanel("inbox", "fallback"), false);
 }
 
 // 6. Prefs default to the message view and keep existing saved prefs valid.

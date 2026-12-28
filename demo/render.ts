@@ -16,7 +16,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { PluginWorkspaceSnapshot } from "@getpaseo/plugin";
 import type { InboxEntry, InboxStateMap, UpdateMode } from "../shared/contract";
-import { firstParagraph, resolveUpdateDisplay, showsUpdatePanel, type UpdateDisplay } from "../shared/update";
+import { firstParagraph, resolveUpdateDisplay, showsRunningPanel, showsUpdatePanel, type UpdateDisplay } from "../shared/update";
 import {
   SECTION_ORDER,
   activityTime,
@@ -559,7 +559,7 @@ function renderRow(
             <div class="meta-line project">${icon("Folder", 12)}<span class="name">${esc(project)}</span>${hostInlineHtml}</div>
           </div>`;
   const menuButton = `<button class="row-menu" type="button" title="More actions for ${esc(title)}" aria-label="More actions for ${esc(title)}">${icon("MoreHorizontal", 15)}</button>`;
-  const isRunning = section === "working";
+  const isRunning = showsRunningPanel(section, updateMode);
   const inPanel = updateDisplay != null || isRunning;
   const rawPrompt = isRunning ? fx.prompts[ws.id] : undefined;
   const promptText = rawPrompt ? firstParagraph(rawPrompt) : undefined;
