@@ -47,6 +47,8 @@ const SETTLED_PAGE = 25;
 const READ_AFTER_MS = 5000;
 const SHELVES: readonly Section[] = ["working", "snoozed", "settled"];
 const FONT = { title: 14, meta: 12, section: 13, chip: 12 };
+/** Secondary body tone: softer than the title, stronger than the muted metadata. */
+const BODY_TEXT_OPACITY = 0.82;
 /** Fixed height for the first line (title and status). */
 const LINE1_H = 28;
 /** GitHub's merged-PR purple (not the theme accent, which reads as gold in some themes). */
@@ -1284,7 +1286,7 @@ function RunningPanel({
             <View style={{ height: 17, justifyContent: "center" }}>
               <Icon name="User" size={12} color={theme.colors.foregroundMuted} />
             </View>
-            <Text numberOfLines={2} style={{ flex: 1, color: theme.colors.foreground, fontSize: FONT.meta, lineHeight: 17 }}>
+            <Text numberOfLines={2} style={{ flex: 1, color: theme.colors.foreground, opacity: BODY_TEXT_OPACITY, fontSize: FONT.meta, lineHeight: 17 }}>
               {prompt}
             </Text>
           </View>
@@ -1397,7 +1399,10 @@ function UpdatePanel({
               <Icon name={display.fallback ? "Quote" : "MessageSquare"} size={12} color={theme.colors.foregroundMuted} />
             )}
           </View>
-          <Text numberOfLines={2} style={{ flex: 1, color: theme.colors.foreground, fontSize: FONT.meta, lineHeight: 17 }}>
+          <Text
+            numberOfLines={2}
+            style={{ flex: 1, color: theme.colors.foreground, opacity: BODY_TEXT_OPACITY, fontSize: FONT.meta, lineHeight: 17 }}
+          >
             {display.text}
           </Text>
         </View>
@@ -1406,7 +1411,10 @@ function UpdatePanel({
             <View style={{ height: 17, justifyContent: "center" }}>
               <Icon name="CornerDownRight" size={12} color={theme.colors.accent} />
             </View>
-            <Text numberOfLines={2} style={{ flex: 1, color: theme.colors.foreground, fontSize: FONT.meta, lineHeight: 17 }}>
+            <Text
+              numberOfLines={2}
+              style={{ flex: 1, color: theme.colors.foreground, opacity: BODY_TEXT_OPACITY, fontSize: FONT.meta, lineHeight: 17 }}
+            >
               {step}
             </Text>
           </View>

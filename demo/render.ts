@@ -692,6 +692,7 @@ const PANEL_CSS = `
     --panel: #111114;
     --border: #2a2a30;
     --fg: #f2f2f3;
+    --body: rgba(242, 242, 243, .82);
     --muted: #9c9ca3;
     --hover: rgba(255, 255, 255, .06);
     --active: rgba(255, 255, 255, .10);
@@ -780,10 +781,10 @@ const PANEL_CSS = `
     border-radius: 8px; background: #18181e; overflow: hidden;
   }
   .update-body { padding: 7px 8px 4px; }
-  .update-meta { display: flex; align-items: flex-start; gap: 2px; padding: 3px 2px 6px 8px; }
+  .update-meta { display: flex; align-items: center; gap: 2px; padding: 1px 0 2px 8px; }
   .update-meta .row-meta { flex: 1; min-width: 0; }
   .update-meta .pr-chip { padding-left: 4px; }
-  .update-meta .row-menu { position: static; flex: 0 0 auto; margin-top: -6px; }
+  .update-meta .row-menu { position: static; flex: 0 0 auto; }
   .update-recap, .update-step { display: flex; align-items: flex-start; gap: 6px; }
   .update-step { margin-top: 4px; }
   .update-ic { display: grid; place-items: center; height: 17px; flex: 0 0 auto; }
@@ -791,7 +792,7 @@ const PANEL_CSS = `
   .update-ic.muted { color: var(--muted); }
   .update-ic.spin { animation: spin 1.1s linear infinite; }
   .update-text {
-    flex: 1; min-width: 0; color: var(--fg); font-size: 12px; line-height: 17px;
+    flex: 1; min-width: 0; color: var(--body); font-size: 12px; line-height: 17px;
     display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
   }
   .update-more { margin: 2px 0 0 18px; color: var(--muted); font-size: 12px; line-height: 17px; }
