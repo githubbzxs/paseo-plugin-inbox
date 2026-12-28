@@ -488,7 +488,7 @@ function renderRunningPanel(promptText: string | undefined, metaHtml: string) {
             <div class="update-recap"><span class="update-ic muted" aria-hidden="true">${icon("User", 12)}</span><span class="update-text">${esc(promptText)}</span></div>
           </div>`
     : "";
-  return `<div class="update-panel">
+  return `<div class="update-inline">
           ${body}
           <div class="update-meta">${metaHtml}</div>
         </div>`;
@@ -498,17 +498,15 @@ function renderUpdatePanel(display: UpdateDisplay, metaHtml: string) {
   const iconHtml = display.pending
     ? `<span class="update-ic spin accent" aria-hidden="true">${icon("LoaderCircle", 12)}</span>`
     : `<span class="update-ic muted" aria-hidden="true">${icon(display.fallback ? "Quote" : "MessageSquare", 12)}</span>`;
-  const steps = display.nextSteps
-    .map(
-      (step) =>
-        `<div class="update-step"><span class="update-ic accent" aria-hidden="true">${icon("CornerDownRight", 12)}</span><span class="update-text">${esc(step)}</span></div>`,
-    )
-    .join("");
-  const more = display.moreCount > 0 ? `<div class="update-more">+${display.moreCount} more</div>` : "";
-  return `<div class="update-panel">
+  const steps = display.nextSteps.length
+    ? `<div class="update-steps"><span class="update-ic accent" aria-hidden="true">${icon("CornerDownRight", 12)}</span><span class="update-text">${display.nextSteps
+        .map((step, index) => `${index > 0 ? '<span class="update-muted"> · </span>' : ""}${esc(step)}`)
+        .join("")}${display.moreCount > 0 ? `<span class="update-muted"> +${display.moreCount} more</span>` : ""}</span></div>`
+    : "";
+  return `<div class="update-inline">
           <div class="update-body">
             <div class="update-recap">${iconHtml}<span class="update-text">${esc(display.text)}</span></div>
-            ${steps}${more}
+            ${steps}
           </div>
           <div class="update-meta">${metaHtml}</div>
         </div>`;
@@ -558,7 +556,8 @@ function renderRow(
   const projectMeta = `<div class="row-meta">
             <div class="meta-line project">${icon("Folder", 12)}<span class="name">${esc(project)}</span>${hostInlineHtml}</div>
           </div>`;
-  const menuButton = `<button class="row-menu" type="button" title="More actions for ${esc(title)}" aria-label="More actions for ${esc(title)}">${icon("MoreHorizontal", 15)}</button>`;
+  const isMinimal = updateMode === "none";
+  const menuButton = `<button class="row-menu${isMinimal ? " absolute" : ""}" type="button" title="More actions for ${esc(title)}" aria-label="More actions for ${esc(title)}">${icon("MoreHorizontal", 15)}</button>`;
   const isRunning = showsRunningPanel(section, updateMode);
   const inPanel = updateDisplay != null || isRunning;
   const rawPrompt = isRunning ? fx.prompts[ws.id] : undefined;
@@ -570,13 +569,14 @@ function renderRow(
           ${prHtml}
         </div>`;
   const panelHtml = updateDisplay
-    ? renderUpdatePanel(updateDisplay, `${projectMeta}${prHtml}${menuButton}`)
+    ? renderUpdatePanel(updateDisplay, `${projectMeta}${prHtml}`)
     : isRunning
-      ? renderRunningPanel(promptText, `${projectMeta}${prHtml}${menuButton}`)
+      ? renderRunningPanel(promptText, `${projectMeta}${prHtml}`)
       : "";
   const rowClasses = ["row"];
   if (faded) rowClasses.push("recede");
   if (section === "working") rowClasses.push("working");
+  if (isMinimal) rowClasses.push("minimal");
   if (flags.dim) rowClasses.push("dim");
   const mainClasses = ["row-main"];
   if (flags.active) mainClasses.push("active");
@@ -586,11 +586,11 @@ function renderRow(
       <div class="${mainClasses.join(" ")}">
         <div class="row-top">
           <span class="row-title">${esc(title)}</span>
-          <div class="row-top-meta">${pin}<div class="row-slot">${slot}</div></div>
+          <div class="row-top-meta">${pin}<div class="row-slot">${slot}</div>${isMinimal ? "" : menuButton}</div>
         </div>
         ${bottomHtml}
         ${panelHtml}
-        ${inPanel ? "" : menuButton}
+        ${isMinimal ? menuButton : ""}
       </div>
       ${chips}
     </div>`;
@@ -744,10 +744,12 @@ const PANEL_CSS = `
   }
   .section-body {}
   .row { margin: 0 6px; }
+  .row:not(.minimal) + .row { margin-top: 6px; }
   .row-main { position: relative; min-height: 58px; border-radius: 8px; padding: 2px 0 6px; }
   .row-main.active { background: var(--active); }
   .row-main.hovered:not(.active) { background: var(--hover); }
-  .row-top { display: flex; align-items: center; height: 28px; padding: 2px 6.5px 0 10px; }
+  .row-top { display: flex; align-items: center; height: 28px; padding: 2px 4px 0 10px; }
+  .row.minimal .row-top { padding-right: 6.5px; }
   .row-top-meta { display: flex; align-items: center; height: 28px; flex: 0 0 auto; }
   .row-pin { width: 20px; height: 20px; display: grid; place-items: center; color: var(--accent); flex: 0 0 auto; }
   .row-title {
@@ -763,7 +765,8 @@ const PANEL_CSS = `
   .status-dot::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
   .status.tone-muted { color: var(--muted); }
   .time { padding: 0 4px; font-size: 12px; line-height: 18px; color: var(--muted); }
-  .row-bottom { display: flex; align-items: center; padding-left: 10px; padding-right: 31px; padding-top: 2px; }
+  .row-bottom { display: flex; align-items: center; padding-left: 10px; padding-right: 8px; padding-top: 2px; }
+  .row.minimal .row-bottom { padding-right: 31px; }
   .row-bottom.has-host { align-items: flex-start; }
   .row-meta { flex: 1; min-width: 0; }
   .meta-line { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; line-height: 18px; min-width: 0; }
@@ -771,23 +774,19 @@ const PANEL_CSS = `
   .meta-line .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 1; }
   .meta-host { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
   .row-menu {
-    position: absolute; right: 4px; top: 28px; width: 28px; height: 28px;
-    border-radius: 6px; display: grid; place-items: center; color: var(--muted);
+    flex: 0 0 auto; width: 28px; height: 28px; border-radius: 6px;
+    display: grid; place-items: center; color: var(--muted);
     background: transparent; border: 0; padding: 0; cursor: pointer;
   }
+  .row-menu.absolute { position: absolute; right: 4px; top: 28px; }
   .row-main.hovered .row-menu, .row-main.menu-open .row-menu { color: var(--fg); }
-  .update-panel {
-    margin: 5px 10px 6px; padding: 0; border: 1px solid var(--border);
-    border-radius: 8px; background: #18181e; overflow: hidden;
-  }
-  .update-body { padding: 7px 8px 4px; }
-  .update-meta { display: flex; align-items: center; gap: 2px; padding: 1px 0 2px 8px; }
+  .update-inline { display: block; }
+  .update-body { padding: 2px 10px 0 10px; }
+  .update-meta { display: flex; align-items: center; gap: 6px; padding: 6px 8px 2px 10px; }
   .update-meta .row-meta { flex: 1; min-width: 0; }
-  .update-meta .pr-chip { padding-left: 4px; }
-  .update-meta .row-menu { position: static; flex: 0 0 auto; }
-  .update-recap, .update-step { display: flex; align-items: flex-start; gap: 6px; }
-  .update-step { margin-top: 4px; }
-  .update-ic { display: grid; place-items: center; height: 17px; flex: 0 0 auto; }
+  .update-recap, .update-steps { display: flex; align-items: flex-start; gap: 6px; }
+  .update-steps { margin-top: 3px; }
+  .update-ic { display: grid; place-items: center; height: 17px; width: 12px; flex: 0 0 auto; }
   .update-ic.accent { color: var(--accent); }
   .update-ic.muted { color: var(--muted); }
   .update-ic.spin { animation: spin 1.1s linear infinite; }
@@ -795,7 +794,7 @@ const PANEL_CSS = `
     flex: 1; min-width: 0; color: var(--body); font-size: 12px; line-height: 17px;
     display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
   }
-  .update-more { margin: 2px 0 0 18px; color: var(--muted); font-size: 12px; line-height: 17px; }
+  .update-muted { color: var(--muted); }
   .pr-chip { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; padding: 2px 0 2px 8px; font-size: 12px; line-height: 16px; }
   .pr-chip .pr-check { display: inline-flex; align-items: center; flex: 0 0 auto; }
   .tone-success { color: var(--green); }
@@ -906,7 +905,7 @@ export function renderCataloguePage(fx: Fixture = fixture, now = NOW) {
     {
       id: "updates",
       headline: "Updates stay with the row",
-      sub: "In recap mode, the update leads and project, host, PR status and row actions sit in its footer. Minimal keeps the compact row.",
+      sub: "In recap mode, the update leads as a compact subtitle, with project, host and PR status below. Minimal keeps the compact row.",
       scale: 1.23,
       spec: {
         updateMode: "recap",

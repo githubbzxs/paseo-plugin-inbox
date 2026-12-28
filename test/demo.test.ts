@@ -47,20 +47,52 @@ async function main() {
   assert.ok(demo.includes("Failed: missing migration file."), "demo shows an error update");
   assert.ok(demo.includes("Approval requested to migrate the orders table."), "demo shows a pending fallback");
   assert.ok(demo.includes("Update details"), "demo shows the display options button");
+  assert.ok(demo.includes('<div class="update-inline">'), "updates render as unboxed inline blocks");
+  assert.ok(!demo.includes("update-panel") && !renderer.includes("update-panel"), "update cards are gone");
+  const inlineCss = renderer.match(/\.update-inline \{([^}]*)\}/)?.[1] ?? "";
+  assert.ok(inlineCss.length > 0 && !/border|background|margin/.test(inlineCss), "update inline block has no card box");
+  assert.ok(/\.update-body \{ padding: 2px 10px 0 10px; \}/.test(renderer), "subtitle body padding matches spec");
+  assert.ok(/\.update-meta \{[^}]*padding: 6px 8px 2px 10px;/.test(renderer), "subtitle footer padding matches spec");
+  assert.ok(/\.update-ic \{[^}]*height: 17px;[^}]*width: 12px;/.test(renderer), "subtitle icons sit in the 17px by 12px column");
+  assert.ok(/\.update-steps \{ margin-top: 3px; \}/.test(renderer), "next steps row has margin-top 3px");
+  assert.ok(!demo.includes('class="update-step"'), "next steps render as one joined line, not separate rows");
+  const plain = demo.replace(/<[^>]+>/g, "");
   assert.ok(
-    /<div class="update-body">[\s\S]*?<div class="update-meta">[\s\S]*?class="row-menu"/.test(demo),
-    "recap body renders above the metadata footer with the menu inside",
+    plain.includes("Open the pull request · Review config defaults +1 more"),
+    "next steps join with a muted separator and collapse extra steps",
   );
-  assert.ok(demo.includes("M19 21v-2a4 4 0 0 0-4-4H9"), "running cards use the user icon for the prompt");
+  const menuCss = renderer.match(/\.row-menu \{([^}]*)\}/)?.[1] ?? "";
+  assert.ok(menuCss.includes("28px") && !menuCss.includes("position: absolute"), "row menu is inline in the title row");
+  assert.ok(/\.row-menu\.absolute \{[^}]*position: absolute/.test(renderer), "minimal row menu stays absolute");
+  assert.ok(/\.row-bottom \{[^}]*padding-right: 8px;/.test(renderer), "active meta line clears the inline menu");
+  assert.ok(/\.row\.minimal \.row-top \{ padding-right: 6\.5px; \}/.test(renderer), "minimal title row keeps its inset");
+  assert.ok(/\.row\.minimal \.row-bottom \{ padding-right: 31px; \}/.test(renderer), "minimal meta line keeps its menu inset");
+  assert.ok(
+    /\.row:not\(\.minimal\) \+ \.row \{ margin-top: 6px; \}/.test(renderer),
+    "active rows gain vertical spacing instead of dividers",
+  );
+  const single = renderPanel(fixture, {
+    updateMode: "recap",
+    pinned: { shown: [], total: 0 },
+    inbox: { shown: ["rate-limit"], total: 1 },
+    working: { shown: [], total: 0 },
+    snoozed: { collapsed: true },
+    settled: { collapsed: true },
+  });
+  assert.ok(single.indexOf('class="row-menu"') < single.indexOf('class="update-inline"'), "row menu sits in the title line above the subtitle");
+  assert.ok(!single.slice(single.indexOf('class="update-meta"')).includes("row-menu"), "subtitle footer has no row menu");
+  assert.ok(demo.includes("M19 21v-2a4 4 0 0 0-4-4H9"), "running rows use the user icon for the prompt");
   assert.ok(demo.includes("Upgrade staging to Postgres 17"), "running rows show the last prompt text");
   assert.ok(
-    /<div class="update-panel">[\s\S]*?Upgrade staging to Postgres 17[\s\S]*?class="update-meta">[\s\S]*?class="meta-line project"/.test(demo),
-    "running cards put metadata in the shared footer",
+    /<div class="update-inline">[\s\S]*?Upgrade staging to Postgres 17[\s\S]*?<div class="update-meta">[\s\S]*?class="meta-line project"/.test(demo),
+    "running rows use the inline subtitle with the shared footer",
   );
+  assert.ok(!demo.includes("row-divider"), "rows have no horizontal rules");
   const minimal = renderPanel(fixture, { updateMode: "none" });
-  assert.ok(!minimal.includes('class="update-panel"'), "minimal mode hides running cards");
-  assert.ok(minimal.includes('class="row-bottom'), "minimal running rows use the compact metadata line");
-  assert.ok(catalogue.includes('id="updates"'), "catalogue includes the update panel frame");
+  assert.ok(!minimal.includes('class="update-inline"'), "minimal mode hides running subtitles");
+  assert.ok(minimal.includes('class="row-menu absolute"'), "minimal keeps the menu at the bottom right");
+  assert.ok(minimal.includes('class="row-bottom'), "minimal rows use the compact metadata line");
+  assert.ok(catalogue.includes('id="updates"'), "catalogue includes the update summary frame");
   assert.ok(!demo.includes("rstacruz"), "demo fixture uses generic project names");
   for (const label of [
     "MessageSquare",

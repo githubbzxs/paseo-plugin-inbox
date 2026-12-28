@@ -1,7 +1,7 @@
 // Inbox Panel sidebar view: replaces Paseo's default sidebar list and groups workspaces into Pinned, Inbox, Running, Snoozed and Settled.
 // State comes from the plugin server (subscription push); this view only reads it and sends actions. Rename and archive write to Paseo itself (workspace title and archive).
 // Layout, statuses, row menu and snooze presets follow t3code. Differences: an unread agent is marked read after being open for a while (it stays in the inbox until settled), and buttons are icon-only.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Animated, Easing, Platform, Pressable, Text, TextInput, View, type LayoutChangeEvent } from "react-native";
 import type { PluginSidebarViewProps, WorkspaceRef } from "@getpaseo/plugin/client";
 import { copyText as copyToClipboard, Icon, ScrollView, useToast } from "@getpaseo/plugin/client/ui";
@@ -51,21 +51,23 @@ const FONT = { title: 14, meta: 12, section: 13, chip: 12 };
 const BODY_TEXT_OPACITY = 0.82;
 /** Fixed height for the first line (title and status). */
 const LINE1_H = 28;
+/** Vertical gap between rows in non-Minimal modes. */
+const ROW_GAP = 6;
 /** GitHub's merged-PR purple (not the theme accent, which reads as gold in some themes). */
 const PR_MERGED = "#a371f7";
 const CHIP_H = 30;
-/** Sideboard-style row menu: a three-dot button in the bottom-right corner, below the status/timestamp. */
+/** Three-dot row menu: inline at the end of the title line in active modes; absolute under the status/time in Minimal mode. */
 const ROW_MENU_SIZE = 28;
 const ROW_MENU_ICON_SIZE = 15;
 const ROW_MENU_RIGHT = 4;
 const ROW_MENU_BOTTOM = 2;
-/** Title-line meta right inset, so the pin/status line up over the menu icon. */
+/** Minimal-mode title-line right inset, so the pin/status line up over the absolute menu icon. */
 const META_RIGHT_INSET = (ROW_MENU_SIZE - ROW_MENU_ICON_SIZE) / 2;
-/** Right inset on the second line so the PR chip sits close to the menu button. */
+/** Minimal-mode second-line right inset, keeping the PR chip clear of the absolute menu button. */
 const ROW_BOTTOM_RIGHT_INSET = ROW_MENU_RIGHT + ROW_MENU_SIZE - 1;
-/** Menu button top: stacked just under the title line, like Sideboard's row menu. */
+/** Minimal-mode menu button top: stacked just under the title line, like Sideboard's row menu. */
 const ROW_MENU_TOP = LINE1_H - 2;
-/** Minimum row height so the menu button fits below the title line. */
+/** Minimum row height so the absolute menu button fits below the title line in Minimal mode. */
 const MIN_ROW_H = ROW_MENU_TOP + ROW_MENU_SIZE + ROW_MENU_BOTTOM;
 /** Fixed top bar above the scrolling list. */
 const TOP_BAR_H = 38;
@@ -391,7 +393,7 @@ export function InboxSidebar(props: PluginSidebarViewProps) {
             {!isCollapsed ? (
               <SectionBody>
                 {section === "inbox" && refs.length === 0 ? <EmptyInbox theme={theme} /> : null}
-                {shown.map((ref) => (
+                {shown.map((ref, index) => (
                   <Row
                     key={ref.key}
                     wsRef={ref}
@@ -403,6 +405,7 @@ export function InboxSidebar(props: PluginSidebarViewProps) {
                     colors={colors}
                     hostLabel={showHost ? (hostLabels.get(ref.hostId) ?? ref.hostId) : null}
                     updateMode={updateMode}
+                    spaced={updateMode !== "none" && index > 0}
                     openMenu={openMenu}
                     menuOpen={menu?.rowId === ref.id}
                   />
@@ -890,9 +893,10 @@ function EmptyInbox({ theme }: { theme: PluginTheme }) {
 }
 
 /**
- * One row = a t3code card: the first line has the title and, on the right, the accent pin (when pinned) with the status.
- * When an update panel is shown, its footer owns the project/host meta, PR chip and three-dot menu below the recap/actions; otherwise that meta sits on the second line with the menu under the status/time.
- * In All hosts mode the host name sits in muted grey under the project. Everything opens the workspace except the PR chip (opens it on the forge), the pin (unpins) and the three-dot menu button.
+ * One row: the first line has the title and, on the right, the accent pin (when pinned), the status and, in active modes, the three-dot menu.
+ * In active modes, an update or running prompt renders as a compact subtitle directly under the title (recap/prompt line, optional single next-steps line, and a meta/PR footer) with no card border; otherwise the meta sits on the second line.
+ * Minimal mode keeps the meta line below the title and the menu absolutely placed under the status/time.
+ * In All hosts mode the host name sits in muted grey next to the project. Everything opens the workspace except the PR chip (opens it on the forge), the pin (unpins) and the three-dot menu button.
  * The three-dot button opens the row menu: snooze or wake now, settle or move to inbox, rename, read/unread, pin, copy, open PR and archive workspace.
  */
 function Row({
@@ -905,6 +909,7 @@ function Row({
   colors,
   hostLabel,
   updateMode,
+  spaced,
   openMenu,
   menuOpen,
 }: {
@@ -918,6 +923,8 @@ function Row({
   /** Host name under the project; null unless in All hosts mode. */
   hostLabel: string | null;
   updateMode: UpdateMode;
+  /** Whether an extra vertical gap separates this row from the one above. */
+  spaced: boolean;
   openMenu: (clientX: number, clientY: number, content: MenuContent, rowId?: string) => void;
   /** This row's menu is open, so keep its three-dot visible. */
   menuOpen: boolean;
@@ -1100,6 +1107,7 @@ function Row({
   return (
     <Animated.View
       style={{
+        marginTop: spaced ? ROW_GAP : 0,
         height: leaving && height != null ? leave.interpolate({ inputRange: [0, 1], outputRange: [0, height] }) : undefined,
         overflow: leaving ? "hidden" : "visible",
       }}
@@ -1122,8 +1130,8 @@ function Row({
             webTransition,
           ]}
         >
-          {/* First line: title, then the pin (accent, click to unpin) and status on the right. Read and running titles are dimmed (t3code's recede). */}
-          <View style={{ flexDirection: "row", alignItems: "center", paddingLeft: 10, paddingRight: META_RIGHT_INSET, paddingTop: 2, height: LINE1_H }}>
+          {/* First line: title, then the pin (accent, click to unpin), status and, in active modes, the inline menu. Read and running titles are dimmed (t3code's recede). */}
+          <View style={{ flexDirection: "row", alignItems: "center", paddingLeft: 10, paddingRight: updateMode !== "none" ? ROW_MENU_RIGHT : META_RIGHT_INSET, paddingTop: 2, height: LINE1_H }}>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={title}
@@ -1146,11 +1154,12 @@ function Row({
                 <IconButton theme={theme} hoverBg={colors.active} icon="Pin" label="Unpin" size={12} box={20} iconColor={theme.colors.accent} onPress={() => exit("unpin")} />
               ) : null}
               {slot}
+              {updateMode !== "none" ? rowMenu(true) : null}
             </View>
           </View>
-          {/* Without a card, the second line keeps the project/host meta and PR chip outside; with a card, the card footer owns them and the menu. */}
+          {/* Without a subtitle, the second line keeps the project/host meta and PR chip; with a subtitle, its footer owns them. */}
           {!inPanel ? (
-            <View style={{ flexDirection: "row", alignItems: hostLabel ? "flex-start" : "center", minHeight: 24, paddingLeft: 10, paddingRight: ROW_BOTTOM_RIGHT_INSET, paddingTop: 2, paddingBottom: 6 }}>
+            <View style={{ flexDirection: "row", alignItems: hostLabel ? "flex-start" : "center", minHeight: 24, paddingLeft: 10, paddingRight: updateMode !== "none" ? 8 : ROW_BOTTOM_RIGHT_INSET, paddingTop: 2, paddingBottom: 6 }}>
               <RowMeta theme={theme} label={title} project={ws.projectDisplayName} hostLabel={hostLabel} onPress={open} />
               {badge ? <PullRequestChip theme={theme} badge={badge} /> : null}
             </View>
@@ -1164,7 +1173,6 @@ function Row({
               hostLabel={hostLabel}
               badge={badge}
               onOpen={open}
-              menuButton={rowMenu(true)}
             />
           ) : inRunningPanel ? (
             <RunningPanel
@@ -1176,11 +1184,9 @@ function Row({
               hostLabel={hostLabel}
               badge={badge}
               onOpen={open}
-              menuButton={rowMenu(true)}
             />
-          ) : (
-            rowMenu(false)
-          )}
+          ) : null}
+          {updateMode === "none" ? rowMenu(false) : null}
         </View>
         {renaming ? (
           <RenameInput
@@ -1205,30 +1211,7 @@ function Row({
   );
 }
 
-/** Tappable card frame shared by update and running cards. */
-function PanelFrame({ theme, label, onOpen, children }: { theme: PluginTheme; label: string; onOpen: () => void; children: React.ReactNode }) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      onPress={onOpen}
-      style={{
-        marginTop: 5,
-        marginHorizontal: 10,
-        marginBottom: 6,
-        borderRadius: 8,
-        borderWidth: 1,
-        borderColor: theme.colors.border,
-        backgroundColor: theme.colors.surface1,
-        overflow: "hidden",
-      }}
-    >
-      {children}
-    </Pressable>
-  );
-}
-
-/** Running card: last user prompt (clipped like a fallback) above the shared metadata footer. */
+/** Running subtitle: last user prompt (clipped like a fallback) above the shared metadata footer. */
 function RunningPanel({
   wsRef,
   lastPromptAt,
@@ -1238,7 +1221,6 @@ function RunningPanel({
   hostLabel,
   badge,
   onOpen,
-  menuButton,
 }: {
   wsRef: WorkspaceRef;
   lastPromptAt: string | null;
@@ -1248,7 +1230,6 @@ function RunningPanel({
   hostLabel: string | null;
   badge: PullRequestBadge | null;
   onOpen: () => void;
-  menuButton: React.ReactNode;
 }) {
   const paseo = usePaseo();
   const agents = useAgents({
@@ -1280,11 +1261,11 @@ function RunningPanel({
     };
   }, [paseo, agentKey, lastPromptAt]);
   return (
-    <PanelFrame theme={theme} label={label} onOpen={onOpen}>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onOpen} style={{ paddingBottom: 6 }}>
       {prompt ? (
-        <View style={{ paddingTop: 7, paddingHorizontal: 8, paddingBottom: 4 }}>
+        <View style={{ paddingLeft: 10, paddingRight: 10, paddingTop: 2 }}>
           <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6 }}>
-            <View style={{ height: 17, justifyContent: "center" }}>
+            <View style={{ height: 17, width: 12, alignItems: "center", justifyContent: "center" }}>
               <Icon name="User" size={12} color={theme.colors.foregroundMuted} />
             </View>
             <Text numberOfLines={2} style={{ flex: 1, color: theme.colors.foreground, opacity: BODY_TEXT_OPACITY, fontSize: FONT.meta, lineHeight: 17 }}>
@@ -1293,12 +1274,12 @@ function RunningPanel({
           </View>
         </View>
       ) : null}
-      <PanelFooter theme={theme} label={label} project={project} hostLabel={hostLabel} badge={badge} menuButton={menuButton} />
-    </PanelFrame>
+      <PanelFooter theme={theme} label={label} project={project} hostLabel={hostLabel} badge={badge} />
+    </Pressable>
   );
 }
 
-/** Project and optional host line; muted metadata, clickable only when used outside a card. */
+/** Project and optional host line; muted metadata, clickable only when used outside a subtitle. */
 function RowMeta({
   theme,
   label,
@@ -1342,34 +1323,29 @@ function RowMeta({
   );
 }
 
-/** Shared metadata footer inside a card: project/host meta on the left, PR chip and menu on the right. */
+/** Metadata footer under a subtitle: project/host meta on the left, PR chip on the right. */
 function PanelFooter({
   theme,
   label,
   project,
   hostLabel,
   badge,
-  menuButton,
 }: {
   theme: PluginTheme;
   label: string;
   project: string;
   hostLabel: string | null;
   badge: PullRequestBadge | null;
-  menuButton: React.ReactNode;
 }) {
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 2, paddingLeft: 8, paddingRight: 0, paddingTop: 1, paddingBottom: 2 }}>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: 10, paddingRight: 8, paddingTop: 6, paddingBottom: 2 }}>
       <RowMeta theme={theme} label={label} project={project} hostLabel={hostLabel} />
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 2, flexShrink: 0 }}>
-        {badge ? <PullRequestChip theme={theme} badge={badge} /> : null}
-        {menuButton}
-      </View>
+      {badge ? <PullRequestChip theme={theme} badge={badge} /> : null}
     </View>
   );
 }
 
-/** Panel for a row's update: body has recap and next steps; footer carries project/host meta, PR chip and menu. */
+/** Subtitle for a row's update: recap line with an optional single next-steps line, followed by the metadata footer. */
 function UpdatePanel({
   theme,
   display,
@@ -1378,7 +1354,6 @@ function UpdatePanel({
   hostLabel,
   badge,
   onOpen,
-  menuButton,
 }: {
   theme: PluginTheme;
   display: UpdateDisplay;
@@ -1387,17 +1362,17 @@ function UpdatePanel({
   hostLabel: string | null;
   badge: PullRequestBadge | null;
   onOpen: () => void;
-  menuButton: React.ReactNode;
 }) {
+  const muted = theme.colors.foregroundMuted;
   return (
-    <PanelFrame theme={theme} label={label} onOpen={onOpen}>
-      <View style={{ paddingTop: 7, paddingHorizontal: 8, paddingBottom: 4 }}>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onOpen} style={{ paddingBottom: 6 }}>
+      <View style={{ paddingLeft: 10, paddingRight: 10, paddingTop: 2 }}>
         <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6 }}>
-          <View style={{ height: 17, justifyContent: "center" }}>
+          <View style={{ height: 17, width: 12, alignItems: "center", justifyContent: "center" }}>
             {display.pending ? (
               <Spinning name="LoaderCircle" color={theme.colors.accent} size={12} />
             ) : (
-              <Icon name={display.fallback ? "Quote" : "MessageSquare"} size={12} color={theme.colors.foregroundMuted} />
+              <Icon name={display.fallback ? "Quote" : "MessageSquare"} size={12} color={muted} />
             )}
           </View>
           <Text
@@ -1407,39 +1382,32 @@ function UpdatePanel({
             {display.text}
           </Text>
         </View>
-        {display.nextSteps.map((step, index) => (
-          <View key={`${index}-${step}`} style={{ flexDirection: "row", alignItems: "flex-start", gap: 6, marginTop: 4 }}>
-            <View style={{ height: 17, justifyContent: "center" }}>
+        {display.nextSteps.length > 0 ? (
+          <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6, marginTop: 3 }}>
+            <View style={{ height: 17, width: 12, alignItems: "center", justifyContent: "center" }}>
               <Icon name="CornerDownRight" size={12} color={theme.colors.accent} />
             </View>
             <Text
               numberOfLines={2}
               style={{ flex: 1, color: theme.colors.foreground, opacity: BODY_TEXT_OPACITY, fontSize: FONT.meta, lineHeight: 17 }}
             >
-              {step}
+              {display.nextSteps.map((step, index) => (
+                <Fragment key={`${index}-${step}`}>
+                  {index > 0 ? <Text style={{ color: muted }}> · </Text> : null}
+                  {step}
+                </Fragment>
+              ))}
+              {display.moreCount > 0 ? <Text style={{ color: muted }}>{` +${display.moreCount} more`}</Text> : null}
             </Text>
           </View>
-        ))}
-        {display.moreCount > 0 ? (
-          <Text
-            style={{
-              marginTop: 2,
-              marginLeft: 18,
-              color: theme.colors.foregroundMuted,
-              fontSize: FONT.meta,
-              lineHeight: 17,
-            }}
-          >
-            +{display.moreCount} more
-          </Text>
         ) : null}
       </View>
-      <PanelFooter theme={theme} label={label} project={project} hostLabel={hostLabel} badge={badge} menuButton={menuButton} />
-    </PanelFrame>
+      <PanelFooter theme={theme} label={label} project={project} hostLabel={hostLabel} badge={badge} />
+    </Pressable>
   );
 }
 
-/** Three-dot row menu: inline in the card footer, or absolute under the status/time when no card is shown. */
+/** Three-dot row menu: inline at the end of the title line in active modes, or absolute under the status/time in Minimal mode. */
 function RowMenuButton({
   theme,
   title,
