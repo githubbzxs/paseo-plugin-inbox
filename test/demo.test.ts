@@ -47,11 +47,12 @@ async function main() {
   assert.ok(demo.includes("Failed: missing migration file."), "demo shows an error update");
   assert.ok(demo.includes("Approval requested to migrate the orders table."), "demo shows a pending fallback");
   assert.ok(demo.includes("Update details"), "demo shows the display options button");
-  assert.ok(demo.includes('class="update-meta"'), "non-None rows render metadata inside the update panel");
   assert.ok(
-    /<div class="update-meta">[\s\S]*?class="row-menu"/.test(demo),
-    "non-None rows render the row menu inside the update panel",
+    /<div class="update-body">[\s\S]*?<div class="update-meta">[\s\S]*?class="row-menu"/.test(demo),
+    "recap body renders above the metadata footer with the menu inside",
   );
+  assert.ok(demo.includes('class="running-prompt"'), "running rows render the last user prompt");
+  assert.ok(demo.includes("Upgrade staging to Postgres 17"), "running rows show the last prompt text");
   assert.ok(catalogue.includes('id="updates"'), "catalogue includes the update panel frame");
   assert.ok(!demo.includes("rstacruz"), "demo fixture uses generic project names");
   for (const label of [
@@ -60,7 +61,10 @@ async function main() {
     "CornerDownRight",
     "LoaderCircle",
     "SlidersHorizontal",
-    "Fallback uses the first paragraph; recap uses the small model when set.",
+    "Minimal",
+    "Show message",
+    "Show recap",
+    "Message shows the first paragraph; recap uses the small model and adds next steps when available.",
   ]) {
     assert.ok(sidebar.includes(label), `sidebar source is missing update label or icon: ${label}`);
   }

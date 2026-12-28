@@ -5,7 +5,7 @@ import { z } from "zod";
 export const updateSchema = z.object({
   turnId: z.string(),
   status: z.enum(["pending", "ai", "fallback", "error"]),
-  /** Clipped first-paragraph fallback, kept after the AI recap arrives for Fallback only mode. */
+  /** Clipped first-paragraph fallback, kept after the AI recap arrives for Show message mode. */
   fallback: z.string().optional(),
   /** AI recap, or the error message for failed turns. */
   recap: z.string().optional(),
@@ -55,10 +55,12 @@ export const actionRpc = defineRpc({
   output: z.object({ ok: z.boolean() }),
 });
 
-export const updateModeSchema = z.enum(["none", "fallback", "recap", "recap-next"]);
+export const updateModeSchema = z
+  .enum(["none", "fallback", "recap", "recap-next"])
+  .transform((mode) => (mode === "recap-next" ? "recap" : mode));
 export type UpdateMode = z.infer<typeof updateModeSchema>;
 
-/** Per-device sidebar preferences, like the default sidebar's Display sheet. `hostId` null means all hosts; omitted `updateMode` means none. Device scope is client-owned: registered by the sidebar's useSettings(), not on the server. */
+/** Per-device sidebar preferences, like the default sidebar's Display sheet. `hostId` null means all hosts; omitted `updateMode` means the default message view. Device scope is client-owned: registered by the sidebar's useSettings(), not on the server. */
 export const prefsSchema = z.object({
   /** Defaulted so a fresh device reads as ready prefs and can persist its first selection. */
   hostId: z.string().nullable().default(null),

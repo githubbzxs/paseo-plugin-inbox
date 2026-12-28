@@ -5,10 +5,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Animated, Easing, Platform, Pressable, Text, TextInput, View, type LayoutChangeEvent } from "react-native";
 import type { PluginSidebarViewProps, WorkspaceRef } from "@getpaseo/plugin/client";
 import { copyText as copyToClipboard, Icon, ScrollView, useToast } from "@getpaseo/plugin/client/ui";
-import { openExternalUrl, useHosts, usePaseo, useRpc, useSettings, useSubscription, useWorkspace, useWorkspaces } from "@getpaseo/plugin/client";
+import { openExternalUrl, useAgents, useHosts, usePaseo, useRpc, useSettings, useSubscription, useWorkspace, useWorkspaces } from "@getpaseo/plugin/client";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { actionRpc, prefsSettings, stateSubscription, type InboxOp, type InboxStateMap, type Prefs, type UpdateMode } from "../shared/contract";
-import { resolveUpdateDisplay, showsUpdatePanel, updateModeOf, type UpdateDisplay } from "../shared/update";
+import { lastUserPrompt, resolveUpdateDisplay, showsUpdatePanel, updateModeOf, type UpdateDisplay } from "../shared/update";
 import {
   SECTION_ORDER,
   type Section,
@@ -70,10 +70,9 @@ const TOP_BAR_H = 38;
 const HOST_POPOVER_W = 220;
 const DISPLAY_POPOVER_W = 252;
 const UPDATE_MODES: readonly { mode: UpdateMode; label: string }[] = [
-  { mode: "none", label: "None" },
-  { mode: "fallback", label: "Fallback only" },
-  { mode: "recap", label: "Recap" },
-  { mode: "recap-next", label: "Recap + next steps" },
+  { mode: "none", label: "Minimal" },
+  { mode: "fallback", label: "Show message" },
+  { mode: "recap", label: "Show recap" },
 ];
 
 // Declare only the DOM features in use (plugins have no DOM type library; `document` exists only on web).
@@ -264,7 +263,7 @@ export function InboxSidebar(props: PluginSidebarViewProps) {
   const hosts = useHosts();
   const prefs = useSettings(prefsSettings);
   const [hostId, setHostId] = useState<string | null>(null);
-  const [updateMode, setUpdateMode] = useState<UpdateMode>("none");
+  const [updateMode, setUpdateMode] = useState<UpdateMode>("fallback");
   const [popover, setPopover] = useState<"host" | "display" | null>(null);
   const pickedHost = useRef(false);
   const pickedMode = useRef(false);
@@ -769,7 +768,7 @@ function DisplayPopoverLayer({
             paddingBottom: 2,
           }}
         >
-          Fallback uses the first paragraph; recap uses the small model when set.
+          Message shows the first paragraph; recap uses the small model and adds next steps when available.
         </Text>
       </View>
     </OverlayPopover>
@@ -890,7 +889,7 @@ function EmptyInbox({ theme }: { theme: PluginTheme }) {
 
 /**
  * One row = a t3code card: the first line has the title and, on the right, the accent pin (when pinned) with the status.
- * When an update panel is shown, the panel's header owns the project/host meta, PR chip and three-dot menu; otherwise that meta sits on the second line with the menu under the status/time.
+ * When an update panel is shown, its footer owns the project/host meta, PR chip and three-dot menu below the recap/actions; otherwise that meta sits on the second line with the menu under the status/time.
  * In All hosts mode the host name sits in muted grey under the project. Everything opens the workspace except the PR chip (opens it on the forge), the pin (unpins) and the three-dot menu button.
  * The three-dot button opens the row menu: snooze or wake now, settle or move to inbox, rename, read/unread, pin, copy, open PR and archive workspace.
  */
@@ -980,7 +979,7 @@ function Row({
   const faded = recedes(ws, e, section);
   const updateDisplay = showsUpdatePanel(section, updateMode) ? resolveUpdateDisplay(e?.update, updateMode) : null;
   const unread = isUnread(e);
-  const titleWeight = faded && !(updateDisplay && unread) ? "400" : "500";
+  const titleWeight = faded && !(updateMode !== "none" && unread) ? "400" : "500";
   const title = ws.title?.trim() || ws.name || "Untitled";
   const pinned = section === "pinned" || e?.pinned === true || ws.pinnedAt != null;
   const muted = theme.colors.foregroundMuted;
@@ -1146,6 +1145,7 @@ function Row({
               {badge ? <PullRequestChip theme={theme} badge={badge} /> : null}
             </View>
           ) : null}
+          {section === "working" ? <RunningPrompt wsRef={wsRef} lastPromptAt={ws.lastPromptAt} theme={theme} /> : null}
           {updateDisplay ? (
             <UpdatePanel
               theme={theme}
@@ -1207,6 +1207,50 @@ function Row({
   );
 }
 
+/** Last user prompt under a running row, clipped like a fallback. */
+function RunningPrompt({ wsRef, lastPromptAt, theme }: { wsRef: WorkspaceRef; lastPromptAt: string | null; theme: PluginTheme }) {
+  const paseo = usePaseo();
+  const agents = useAgents({
+    hosts: [wsRef.hostId],
+    where: (agent) => agent.workspaceId === wsRef.id && !agent.background && agent.parentAgentId == null,
+  });
+  const agentRef = agents[0] ?? null;
+  const agentKey = agentRef?.key ?? null;
+  const [prompt, setPrompt] = useState<string | null>(null);
+  useEffect(() => {
+    if (!agentRef) {
+      setPrompt(null);
+      return;
+    }
+    let alive = true;
+    void paseo.agents
+      .ref(agentRef)
+      .timeline.refetch({ direction: "tail", limit: 1, wholeTurns: true })
+      .then(
+        (page) => {
+          if (alive) setPrompt(lastUserPrompt(page.entries) ?? null);
+        },
+        () => {
+          if (alive) setPrompt(null);
+        },
+      );
+    return () => {
+      alive = false;
+    };
+  }, [paseo, agentKey, lastPromptAt]);
+  if (!prompt) return null;
+  return (
+    <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6, paddingLeft: 10, paddingRight: ROW_BOTTOM_RIGHT_INSET, paddingTop: 2 }}>
+      <View style={{ height: 17, justifyContent: "center" }}>
+        <Icon name="Quote" size={12} color={theme.colors.foregroundMuted} />
+      </View>
+      <Text numberOfLines={2} style={{ flex: 1, color: theme.colors.foreground, fontSize: FONT.meta, lineHeight: 17 }}>
+        {prompt}
+      </Text>
+    </View>
+  );
+}
+
 /** Project and optional host line inside a row or inside the update panel; clicking opens the workspace. */
 function RowMeta({
   theme,
@@ -1249,7 +1293,7 @@ function RowMeta({
   );
 }
 
-/** Panel for a row's update: header carries project/host meta, PR chip and menu; body has recap and next steps. */
+/** Panel for a row's update: body has recap and next steps; footer carries project/host meta, PR chip and menu. */
 function UpdatePanel({
   theme,
   faded,
@@ -1287,14 +1331,7 @@ function UpdatePanel({
         overflow: "hidden",
       }}
     >
-      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 2, paddingLeft: 9, paddingRight: 2, paddingTop: 7, paddingBottom: 1 }}>
-        <RowMeta theme={theme} label={label} project={project} hostLabel={hostLabel} working={working} onPress={onOpen} />
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 2, flexShrink: 0 }}>
-          {badge ? <PullRequestChip theme={theme} badge={badge} /> : null}
-          {menuButton}
-        </View>
-      </View>
-      <View style={{ paddingTop: 1, paddingHorizontal: 8, paddingBottom: 7 }}>
+      <View style={{ paddingTop: 7, paddingHorizontal: 8, paddingBottom: 4 }}>
         <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6 }}>
           <View style={{ height: 17, justifyContent: "center" }}>
             {display.pending ? (
@@ -1330,6 +1367,13 @@ function UpdatePanel({
             +{display.moreCount} more
           </Text>
         ) : null}
+      </View>
+      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 2, paddingLeft: 9, paddingRight: 2, paddingTop: 3, paddingBottom: 6 }}>
+        <RowMeta theme={theme} label={label} project={project} hostLabel={hostLabel} working={working} onPress={onOpen} />
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 2, flexShrink: 0 }}>
+          {badge ? <PullRequestChip theme={theme} badge={badge} /> : null}
+          {menuButton}
+        </View>
       </View>
     </View>
   );

@@ -10,7 +10,9 @@ import {
   clearPendingUpdate,
   clipText,
   extractLastAssistantMessage,
+  extractLastUserMessage,
   firstParagraph,
+  lastUserPrompt,
   normalizePersistedState,
   normalizePersistedUpdate,
   parseSummaryResponse,
@@ -85,6 +87,23 @@ import {
   assert.equal(extractLastAssistantMessage(entries, null), undefined);
 }
 
+// 3b. Running prompt extraction: last user message, clipped like a fallback.
+{
+  const entries = [
+    { turnId: "turn-1", item: { type: "user_message", text: "old prompt" } },
+    { turnId: "turn-2", item: { type: "user_message", text: "   " } },
+    { turnId: "turn-2", item: { type: "assistant_message", text: "not user" } },
+    { turnId: "turn-2", item: { type: "user_message", text: "  ✅ Fix the **settings** page.  " } },
+  ];
+  assert.equal(extractLastUserMessage(entries), "✅ Fix the **settings** page.");
+  assert.equal(lastUserPrompt(entries), "Fix the settings page.");
+  const longPrompt = [{ item: { type: "user_message", text: "word ".repeat(40) } }];
+  const clipped = lastUserPrompt(longPrompt);
+  assert.ok(clipped);
+  assert.equal(clipped.length, FALLBACK_MAX_CHARS);
+  assert.ok(clipped.endsWith("…"));
+}
+
 // 4. Model response validation and prompt/source caps.
 {
   const ok = parseSummaryResponse(
@@ -143,13 +162,6 @@ import {
     text: "Added rate limits and tests.",
     pending: false,
     fallback: false,
-    nextSteps: [],
-    moreCount: 0,
-  });
-  assert.deepEqual(resolveUpdateDisplay(aiUpdate, "recap-next"), {
-    text: "Added rate limits and tests.",
-    pending: false,
-    fallback: false,
     nextSteps: ["Open the PR", "Review config"],
     moreCount: 1,
   });
@@ -166,7 +178,7 @@ import {
     nextSteps: [],
     moreCount: 0,
   });
-  assert.deepEqual(resolveUpdateDisplay(emojiUpdate, "recap-next"), {
+  assert.deepEqual(resolveUpdateDisplay(emojiUpdate, "recap"), {
     text: "Recap done",
     pending: false,
     fallback: false,
@@ -191,13 +203,6 @@ import {
     nextSteps: [],
     moreCount: 0,
   });
-  assert.deepEqual(resolveUpdateDisplay(pending, "recap-next"), {
-    text: "Fallback while pending",
-    pending: true,
-    fallback: true,
-    nextSteps: [],
-    moreCount: 0,
-  });
   const fallbackUpdate: InboxUpdate = {
     turnId: "t4",
     status: "fallback",
@@ -205,7 +210,7 @@ import {
     nextSteps: [],
     generatedAt: 1,
   };
-  assert.deepEqual(resolveUpdateDisplay(fallbackUpdate, "recap-next"), {
+  assert.deepEqual(resolveUpdateDisplay(fallbackUpdate, "recap"), {
     text: "Fallback result",
     pending: false,
     fallback: true,
@@ -221,7 +226,7 @@ import {
     nextSteps: ["Fix it"],
     generatedAt: 1,
   };
-  assert.deepEqual(resolveUpdateDisplay(errorUpdate, "recap-next"), {
+  assert.deepEqual(resolveUpdateDisplay(errorUpdate, "recap"), {
     text: "TypeScript error in upload.ts",
     pending: false,
     fallback: false,
@@ -237,16 +242,18 @@ import {
   assert.equal(showsUpdatePanel("inbox", "none"), false);
 }
 
-// 6. Prefs default to none and keep existing saved prefs valid.
+// 6. Prefs default to the message view and keep existing saved prefs valid.
 {
   const empty = prefsSchema.parse({});
   assert.equal(empty.hostId, null);
-  assert.equal(updateModeOf(empty), "none");
+  assert.equal(updateModeOf(empty), "fallback");
   const parsed = prefsSchema.parse({ hostId: null });
   assert.equal(parsed.updateMode, undefined);
-  assert.equal(updateModeOf(parsed), "none");
-  assert.equal(updateModeOf({ updateMode: "recap-next" }), "recap-next");
+  assert.equal(updateModeOf(parsed), "fallback");
+  assert.equal(updateModeOf({ updateMode: "none" }), "none");
+  assert.equal(prefsSchema.parse({ hostId: null, updateMode: "recap-next" }).updateMode, "recap");
   assert.equal(prefsSchema.parse({ hostId: "local", updateMode: "fallback" }).updateMode, "fallback");
+  assert.equal(prefsSchema.parse({ hostId: "local", updateMode: "recap" }).updateMode, "recap");
   assert.equal(prefsSchema.safeParse({ hostId: null, updateMode: "bogus" }).success, false);
 }
 

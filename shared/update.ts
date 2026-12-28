@@ -210,6 +210,24 @@ export function extractLastAssistantMessage(
   return undefined;
 }
 
+/** Last non-empty user_message text in timeline entries. */
+export function extractLastUserMessage(entries: readonly TimelineEntryLike[] | null | undefined) {
+  if (!entries) return undefined;
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const item = entries[i]?.item;
+    if (!item || item.type !== "user_message") continue;
+    const text = (item.text ?? "").trim();
+    if (text) return text;
+  }
+  return undefined;
+}
+
+/** Last user prompt prepared like a fallback: first paragraph, markdown/emojis stripped, clipped to 100 chars. */
+export function lastUserPrompt(entries: readonly TimelineEntryLike[] | null | undefined) {
+  const text = extractLastUserMessage(entries);
+  return text ? firstParagraph(text) : undefined;
+}
+
 /** Parse and validate the helper model's JSON output; returns undefined on malformed or out-of-range values. */
 export function parseSummaryResponse(raw: string | null | undefined) {
   if (!raw) return undefined;
@@ -284,7 +302,6 @@ export function resolveUpdateDisplay(update: InboxUpdate | undefined | null, mod
   }
   const text = recap || fallback;
   if (!text) return null;
-  if (mode === "recap") return { text, pending: false, fallback: !recap, nextSteps: [], moreCount: 0 };
   const visible = update.status === "ai" ? steps : [];
   return {
     text,
@@ -295,15 +312,15 @@ export function resolveUpdateDisplay(update: InboxUpdate | undefined | null, mod
   };
 }
 
-/** Update panels render everywhere except Running (where the turn has no finished update), and never in mode none. */
+/** Update panels render everywhere except Running (where the turn has no finished update), and never in Minimal mode. */
 export function showsUpdatePanel(section: Section, mode: UpdateMode) {
   return mode !== "none" && section !== "working";
 }
 
-/** Existing saved prefs may omit updateMode; treat that as none. */
+/** Existing saved prefs may omit updateMode; treat that as the default message view. */
 export function updateModeOf(prefs: Pick<Prefs, "updateMode"> | undefined) {
   const mode = prefs?.updateMode;
-  return mode ?? "none";
+  return mode ?? "fallback";
 }
 
 /** Remove a pending update regardless of turn id, so a canceled or overridden turn cannot leave a spinner. */

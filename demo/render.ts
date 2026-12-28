@@ -16,7 +16,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { PluginWorkspaceSnapshot } from "@getpaseo/plugin";
 import type { InboxEntry, InboxStateMap, UpdateMode } from "../shared/contract";
-import { resolveUpdateDisplay, showsUpdatePanel, type UpdateDisplay } from "../shared/update";
+import { firstParagraph, resolveUpdateDisplay, showsUpdatePanel, type UpdateDisplay } from "../shared/update";
 import {
   SECTION_ORDER,
   activityTime,
@@ -100,6 +100,7 @@ interface Fixture {
   state: InboxStateMap;
   badges: Readonly<Record<string, PullRequestBadge | null>>;
   hosts: typeof HOSTS;
+  prompts: Readonly<Record<string, string>>;
 }
 
 const workspaces: PluginWorkspaceSnapshot[] = [];
@@ -316,7 +317,40 @@ for (const [id, title, project, hours] of SETTLED) {
   );
 }
 
-export const fixture: Fixture = { workspaces, state, badges, hosts: HOSTS };
+const LATE_UPDATE_FIXTURES: readonly [string, NonNullable<InboxEntry["update"]>][] = [
+  [
+    "broken-links",
+    {
+      turnId: "turn-links",
+      status: "ai",
+      fallback: "Audited the handbook for broken links.",
+      recap: "Found 12 broken links in the handbook.",
+      nextSteps: ["Review link fixes"],
+      generatedAt: NOW - 3 * HOUR,
+    },
+  ],
+  [
+    "settled-release-notes",
+    {
+      turnId: "turn-release-notes",
+      status: "fallback",
+      fallback: "Summarized this week's release notes.",
+      nextSteps: [],
+      generatedAt: NOW - 1 * HOUR,
+    },
+  ],
+];
+for (const [id, update] of LATE_UPDATE_FIXTURES) {
+  const entry = state[id];
+  if (entry) state[id] = { ...entry, update };
+}
+
+const PROMPTS: Readonly<Record<string, string>> = {
+  "dark-mode": "Add a dark mode to the settings page and remember the choice on the next visit.",
+  "postgres-17": "Upgrade staging to Postgres 17, run the database migration, confirm the app boots cleanly, and check the logs for warnings.",
+};
+
+export const fixture: Fixture = { workspaces, state, badges, hosts: HOSTS, prompts: PROMPTS };
 
 export interface SectionRow {
   ws: PluginWorkspaceSnapshot;
@@ -459,11 +493,11 @@ function renderUpdatePanel(display: UpdateDisplay, metaHtml: string) {
     .join("");
   const more = display.moreCount > 0 ? `<div class="update-more">+${display.moreCount} more</div>` : "";
   return `<div class="update-panel">
-          <div class="update-meta">${metaHtml}</div>
           <div class="update-body">
             <div class="update-recap">${iconHtml}<span class="update-text">${esc(display.text)}</span></div>
             ${steps}${more}
           </div>
+          <div class="update-meta">${metaHtml}</div>
         </div>`;
 }
 
@@ -522,6 +556,11 @@ function renderRow(
   const panelHtml = updateDisplay
     ? renderUpdatePanel(updateDisplay, `${projectMeta}${prHtml}${menuButton}`)
     : "";
+  const rawPrompt = section === "working" ? fx.prompts[ws.id] : undefined;
+  const promptText = rawPrompt ? firstParagraph(rawPrompt) : undefined;
+  const runningPromptHtml = promptText
+    ? `<div class="running-prompt"><span class="update-ic muted" aria-hidden="true">${icon("Quote", 12)}</span><span class="running-prompt-text">${esc(promptText)}</span></div>`
+    : "";
   const rowClasses = ["row"];
   if (faded) rowClasses.push("recede");
   if (section === "working") rowClasses.push("working");
@@ -537,6 +576,7 @@ function renderRow(
           <div class="row-top-meta">${pin}<div class="row-slot">${slot}</div></div>
         </div>
         ${bottomHtml}
+        ${runningPromptHtml}
         ${panelHtml}
         ${updateDisplay ? "" : menuButton}
       </div>
@@ -547,7 +587,7 @@ function renderRow(
 export function renderPanel(fx: Fixture, spec: PanelSpec, now = NOW) {
   const ordered = orderedSections(fx, now);
   const chunks: string[] = [];
-  const updateMode = spec.updateMode ?? "none";
+  const updateMode = spec.updateMode ?? "fallback";
 
   let shelfStarted = false;
   for (const section of SECTION_ORDER) {
@@ -651,6 +691,7 @@ const PANEL_CSS = `
     --blue: #38bdf8;
   }
   * { box-sizing: border-box; }
+  .demo-shot { transform: scale(0.8); transform-origin: center; }
   .sidebar {
     width: 420px; max-width: 100%; min-height: 760px;
     background: var(--panel); border: 1px solid var(--border); border-radius: 16px;
@@ -729,11 +770,16 @@ const PANEL_CSS = `
     border-radius: 8px; background: #18181e; overflow: hidden;
   }
   .row.recede .update-panel { opacity: .66; }
-  .update-meta { display: flex; align-items: flex-start; gap: 2px; padding: 7px 2px 1px 9px; }
+  .update-body { padding: 7px 8px 4px; }
+  .update-meta { display: flex; align-items: flex-start; gap: 2px; padding: 3px 2px 6px 9px; }
   .update-meta .row-meta { flex: 1; min-width: 0; }
   .update-meta .pr-chip { padding-left: 4px; }
   .update-meta .row-menu { position: static; flex: 0 0 auto; margin-top: -6px; }
-  .update-body { padding: 1px 8px 7px; }
+  .running-prompt { display: flex; align-items: flex-start; gap: 6px; padding: 2px 31px 0 10px; }
+  .running-prompt-text {
+    flex: 1; min-width: 0; color: var(--fg); font-size: 12px; line-height: 17px;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
   .update-recap, .update-step { display: flex; align-items: flex-start; gap: 6px; }
   .update-step { margin-top: 4px; }
   .update-ic { display: grid; place-items: center; height: 17px; flex: 0 0 auto; }
@@ -775,7 +821,7 @@ const PANEL_CSS = `
 
 export function renderDemoPage(fx: Fixture = fixture, now = NOW) {
   const spec: PanelSpec = {
-    updateMode: "recap-next",
+    updateMode: "recap",
     inbox: { flags: { "rate-limit": { active: true } } },
   };
   return `<!doctype html>
@@ -795,7 +841,7 @@ ${PANEL_CSS}
 </style>
 </head>
 <body>
-  ${renderPanel(fx, spec, now)}
+  <div class="demo-shot">${renderPanel(fx, spec, now)}</div>
 </body>
 </html>
 `;
@@ -834,16 +880,16 @@ export function renderCataloguePage(fx: Fixture = fixture, now = NOW) {
       id: "overview",
       headline: "Your agents, sorted like email",
       sub: "What needs you stays in the inbox. Settle it when you're finished, snooze or pin the rest.",
-      scale: 1.7,
-      spec: { updateMode: "recap-next" },
+      scale: 0.94,
+      spec: { updateMode: "recap" },
     },
     {
       id: "hosts",
       headline: "Every host, one inbox",
       sub: "Filter by host or show them all. Status stays in sync across every connected client.",
-      scale: 1.7,
+      scale: 1.13,
       spec: {
-        updateMode: "recap-next",
+        updateMode: "recap",
         hostLabels: true,
         pinned: hidden,
         inbox: {
@@ -855,10 +901,10 @@ export function renderCataloguePage(fx: Fixture = fixture, now = NOW) {
     {
       id: "updates",
       headline: "Updates stay with the row",
-      sub: "In recap modes, project, host, PR status and row actions live inside the update panel. None mode keeps the compact row.",
-      scale: 1.7,
+      sub: "In recap mode, the update leads and project, host, PR status and row actions sit in its footer. Minimal keeps the compact row.",
+      scale: 1.23,
       spec: {
-        updateMode: "recap-next",
+        updateMode: "recap",
         hostLabels: true,
         pinned: hidden,
         inbox: {
@@ -871,7 +917,7 @@ export function renderCataloguePage(fx: Fixture = fixture, now = NOW) {
       id: "snooze",
       headline: "Snooze it. Wake to it later",
       sub: "One hour, three hours, tomorrow morning, next Monday, or any custom number of hours or days.",
-      scale: 1.7,
+      scale: 1.13,
       spec: {
         pinned: hidden,
         working: hidden,
@@ -893,6 +939,7 @@ export function renderCataloguePage(fx: Fixture = fixture, now = NOW) {
       sub: "Settled agents return when they start running again or need you. Undo any row back to the inbox.",
       scale: 1.7,
       spec: {
+        pinned: hidden,
         inbox: { shown: [], total: 0 },
         working: hidden,
         snoozed: hidden,
