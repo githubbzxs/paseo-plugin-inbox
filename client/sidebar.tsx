@@ -1356,7 +1356,7 @@ function PanelFooter({
   menuButton: React.ReactNode;
 }) {
   return (
-    <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 2, paddingLeft: 8, paddingRight: 2, paddingTop: 3, paddingBottom: 6 }}>
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 2, paddingLeft: 8, paddingRight: 0, paddingTop: 1, paddingBottom: 2 }}>
       <RowMeta theme={theme} label={label} project={project} hostLabel={hostLabel} />
       <View style={{ flexDirection: "row", alignItems: "center", gap: 2, flexShrink: 0 }}>
         {badge ? <PullRequestChip theme={theme} badge={badge} /> : null}
@@ -1474,7 +1474,7 @@ function RowMenuButton({
           alignItems: "center",
           justifyContent: "center",
         },
-        inline ? { marginTop: -6 } : { position: "absolute", right: ROW_MENU_RIGHT, top: ROW_MENU_TOP, zIndex: 1 },
+        inline ? null : { position: "absolute", right: ROW_MENU_RIGHT, top: ROW_MENU_TOP, zIndex: 1 },
         webTransition,
       ]}
     >
