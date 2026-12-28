@@ -51,13 +51,18 @@ async function main() {
     /<div class="update-body">[\s\S]*?<div class="update-meta">[\s\S]*?class="row-menu"/.test(demo),
     "recap body renders above the metadata footer with the menu inside",
   );
-  assert.ok(demo.includes('class="running-prompt"'), "running rows render the last user prompt");
+  assert.ok(demo.includes("M19 21v-2a4 4 0 0 0-4-4H9"), "running cards use the user icon for the prompt");
   assert.ok(demo.includes("Upgrade staging to Postgres 17"), "running rows show the last prompt text");
+  assert.ok(
+    /<div class="update-panel">[\s\S]*?Upgrade staging to Postgres 17[\s\S]*?class="update-meta">[\s\S]*?class="meta-line project"/.test(demo),
+    "running cards put metadata in the shared footer",
+  );
   assert.ok(catalogue.includes('id="updates"'), "catalogue includes the update panel frame");
   assert.ok(!demo.includes("rstacruz"), "demo fixture uses generic project names");
   for (const label of [
     "MessageSquare",
     "Quote",
+    "User",
     "CornerDownRight",
     "LoaderCircle",
     "SlidersHorizontal",

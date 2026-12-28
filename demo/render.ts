@@ -447,6 +447,7 @@ const PATHS: Record<string, string> = {
   SlidersHorizontal:
     '<line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/>',
   MessageSquare: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+  User: '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
   Quote:
     '<path d="M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"/><path d="M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"/>',
   CornerDownRight: '<polyline points="15 10 20 15 15 20"/><path d="M4 4v7a4 4 0 0 0 4 4h12"/>',
@@ -479,6 +480,18 @@ function renderSnoozeChips(now: number) {
     `<button class="chip wide" type="button" aria-label="Snooze: Custom">${icon("SlidersHorizontal", 13)}<span>Custom</span></button>`,
   );
   return `<div class="snooze-chips">${chips.join("")}</div>`;
+}
+
+function renderRunningPanel(promptText: string | undefined, metaHtml: string) {
+  const body = promptText
+    ? `<div class="update-body">
+            <div class="update-recap"><span class="update-ic muted" aria-hidden="true">${icon("User", 12)}</span><span class="update-text">${esc(promptText)}</span></div>
+          </div>`
+    : "";
+  return `<div class="update-panel">
+          ${body}
+          <div class="update-meta">${metaHtml}</div>
+        </div>`;
 }
 
 function renderUpdatePanel(display: UpdateDisplay, metaHtml: string) {
@@ -536,18 +549,21 @@ function renderRow(
   const pin = pinned ? `<span class="row-pin" title="Unpin" aria-label="Unpin">${icon("Pin", 12)}</span>` : "";
   const project = ws.projectDisplayName || ws.name;
   const hasHost = hostLabel != null;
-  const hostHtml = hasHost
-    ? `<div class="meta-line host">${icon("Server", 12)}<span class="name">${esc(hostLabel)}</span></div>`
+  const hostInlineHtml = hasHost
+    ? `<span class="meta-host">${icon("Server", 12)}<span class="name">${esc(hostLabel)}</span></span>`
     : "";
   const prHtml = badge ? renderPrChip(badge) : "";
   const chips = flags.snoozeOpen ? renderSnoozeChips(now) : "";
   const updateDisplay = showsUpdatePanel(section, updateMode) ? resolveUpdateDisplay(entry?.update, updateMode) : null;
   const projectMeta = `<div class="row-meta">
-            <div class="meta-line project">${icon("Folder", 12)}<span class="name">${esc(project)}</span></div>
-            ${hostHtml}
+            <div class="meta-line project">${icon("Folder", 12)}<span class="name">${esc(project)}</span>${hostInlineHtml}</div>
           </div>`;
   const menuButton = `<button class="row-menu" type="button" title="More actions for ${esc(title)}" aria-label="More actions for ${esc(title)}">${icon("MoreHorizontal", 15)}</button>`;
-  const bottomHtml = updateDisplay
+  const isRunning = section === "working";
+  const inPanel = updateDisplay != null || isRunning;
+  const rawPrompt = isRunning ? fx.prompts[ws.id] : undefined;
+  const promptText = rawPrompt ? firstParagraph(rawPrompt) : undefined;
+  const bottomHtml = inPanel
     ? ""
     : `<div class="row-bottom${hasHost ? " has-host" : ""}">
           ${projectMeta}
@@ -555,12 +571,9 @@ function renderRow(
         </div>`;
   const panelHtml = updateDisplay
     ? renderUpdatePanel(updateDisplay, `${projectMeta}${prHtml}${menuButton}`)
-    : "";
-  const rawPrompt = section === "working" ? fx.prompts[ws.id] : undefined;
-  const promptText = rawPrompt ? firstParagraph(rawPrompt) : undefined;
-  const runningPromptHtml = promptText
-    ? `<div class="running-prompt"><span class="update-ic muted" aria-hidden="true">${icon("Quote", 12)}</span><span class="running-prompt-text">${esc(promptText)}</span></div>`
-    : "";
+    : isRunning
+      ? renderRunningPanel(promptText, `${projectMeta}${prHtml}${menuButton}`)
+      : "";
   const rowClasses = ["row"];
   if (faded) rowClasses.push("recede");
   if (section === "working") rowClasses.push("working");
@@ -576,9 +589,8 @@ function renderRow(
           <div class="row-top-meta">${pin}<div class="row-slot">${slot}</div></div>
         </div>
         ${bottomHtml}
-        ${runningPromptHtml}
         ${panelHtml}
-        ${updateDisplay ? "" : menuButton}
+        ${inPanel ? "" : menuButton}
       </div>
       ${chips}
     </div>`;
@@ -741,8 +753,7 @@ const PANEL_CSS = `
     flex: 1; min-width: 0; font-size: 14px; line-height: 20px; font-weight: 500;
     color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
-  .row.recede .row-title { opacity: .75; font-weight: 400; }
-  .row.working .row-title { opacity: .7; }
+  .row.recede .row-title { font-weight: 400; }
   .row-slot { display: flex; align-items: center; height: 28px; flex: 0 0 auto; }
   .status { display: flex; align-items: center; gap: 4px; padding: 0 4px; font-size: 12px; font-weight: 500; line-height: 18px; }
   .status-ic { display: grid; place-items: center; flex: 0 0 auto; }
@@ -754,11 +765,10 @@ const PANEL_CSS = `
   .row-bottom { display: flex; align-items: center; padding-left: 10px; padding-right: 31px; padding-top: 2px; }
   .row-bottom.has-host { align-items: flex-start; }
   .row-meta { flex: 1; min-width: 0; }
-  .meta-line { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 12px; line-height: 18px; }
+  .meta-line { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; line-height: 18px; min-width: 0; }
   .meta-line svg { flex: 0 0 auto; }
-  .meta-line .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .meta-line.host { opacity: .7; margin-top: 1px; }
-  .row.working .meta-line.project { opacity: .7; }
+  .meta-line .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 1; }
+  .meta-host { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
   .row-menu {
     position: absolute; right: 4px; top: 28px; width: 28px; height: 28px;
     border-radius: 6px; display: grid; place-items: center; color: var(--muted);
@@ -769,17 +779,11 @@ const PANEL_CSS = `
     margin: 5px 10px 6px; padding: 0; border: 1px solid var(--border);
     border-radius: 8px; background: #18181e; overflow: hidden;
   }
-  .row.recede .update-panel { opacity: .66; }
   .update-body { padding: 7px 8px 4px; }
-  .update-meta { display: flex; align-items: flex-start; gap: 2px; padding: 3px 2px 6px 9px; }
+  .update-meta { display: flex; align-items: flex-start; gap: 2px; padding: 3px 2px 6px 8px; }
   .update-meta .row-meta { flex: 1; min-width: 0; }
   .update-meta .pr-chip { padding-left: 4px; }
   .update-meta .row-menu { position: static; flex: 0 0 auto; margin-top: -6px; }
-  .running-prompt { display: flex; align-items: flex-start; gap: 6px; padding: 2px 31px 0 10px; }
-  .running-prompt-text {
-    flex: 1; min-width: 0; color: var(--fg); font-size: 12px; line-height: 17px;
-    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
-  }
   .update-recap, .update-step { display: flex; align-items: flex-start; gap: 6px; }
   .update-step { margin-top: 4px; }
   .update-ic { display: grid; place-items: center; height: 17px; flex: 0 0 auto; }

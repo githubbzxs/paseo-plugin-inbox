@@ -978,6 +978,7 @@ function Row({
   const settling = isSettling(ws, e);
   const faded = recedes(ws, e, section);
   const updateDisplay = showsUpdatePanel(section, updateMode) ? resolveUpdateDisplay(e?.update, updateMode) : null;
+  const inPanel = updateDisplay != null || section === "working";
   const unread = isUnread(e);
   const titleWeight = faded && !(updateMode !== "none" && unread) ? "400" : "500";
   const title = ws.title?.trim() || ws.name || "Untitled";
@@ -1045,6 +1046,20 @@ function Row({
   const onLayout = (ev: LayoutChangeEvent) => {
     if (!leaving) setHeight(ev.nativeEvent.layout.height);
   };
+
+  const rowMenu = (inline: boolean) => (
+    <RowMenuButton
+      theme={theme}
+      title={title}
+      lit={lit}
+      inline={inline}
+      onOpen={(clientX, clientY) => {
+        setSnoozeOpen(false);
+        setRenaming(false);
+        openMenu(clientX, clientY, menuContent.current(), ws.id);
+      }}
+    />
+  );
 
   let slot: React.ReactNode;
   if (status) {
@@ -1116,7 +1131,6 @@ function Row({
                 numberOfLines={1}
                 style={{
                   color: theme.colors.foreground,
-                  opacity: section === "working" ? 0.7 : faded ? 0.75 : 1,
                   fontSize: FONT.title,
                   fontWeight: titleWeight,
                 }}
@@ -1131,57 +1145,38 @@ function Row({
               {slot}
             </View>
           </View>
-          {/* Without a panel, the second line keeps the project/host meta and PR chip outside; with one, UpdatePanel owns them and the menu. */}
-          {!updateDisplay ? (
+          {/* Without a card, the second line keeps the project/host meta and PR chip outside; with a card, the card footer owns them and the menu. */}
+          {!inPanel ? (
             <View style={{ flexDirection: "row", alignItems: hostLabel ? "flex-start" : "center", minHeight: 24, paddingLeft: 10, paddingRight: ROW_BOTTOM_RIGHT_INSET, paddingTop: 2, paddingBottom: 6 }}>
-              <RowMeta
-                theme={theme}
-                label={title}
-                project={ws.projectDisplayName}
-                hostLabel={hostLabel}
-                working={section === "working"}
-                onPress={open}
-              />
+              <RowMeta theme={theme} label={title} project={ws.projectDisplayName} hostLabel={hostLabel} onPress={open} />
               {badge ? <PullRequestChip theme={theme} badge={badge} /> : null}
             </View>
           ) : null}
-          {section === "working" ? <RunningPrompt wsRef={wsRef} lastPromptAt={ws.lastPromptAt} theme={theme} /> : null}
           {updateDisplay ? (
             <UpdatePanel
               theme={theme}
-              faded={faded}
               display={updateDisplay}
               label={title}
               project={ws.projectDisplayName}
               hostLabel={hostLabel}
-              working={section === "working"}
               badge={badge}
               onOpen={open}
-              menuButton={
-                <RowMenuButton
-                  theme={theme}
-                  title={title}
-                  lit={lit}
-                  inline
-                  onOpen={(clientX, clientY) => {
-                    setSnoozeOpen(false);
-                    setRenaming(false);
-                    openMenu(clientX, clientY, menuContent.current(), ws.id);
-                  }}
-                />
-              }
+              menuButton={rowMenu(true)}
+            />
+          ) : section === "working" ? (
+            <RunningPanel
+              wsRef={wsRef}
+              lastPromptAt={ws.lastPromptAt}
+              theme={theme}
+              label={title}
+              project={ws.projectDisplayName}
+              hostLabel={hostLabel}
+              badge={badge}
+              onOpen={open}
+              menuButton={rowMenu(true)}
             />
           ) : (
-            <RowMenuButton
-              theme={theme}
-              title={title}
-              lit={lit}
-              onOpen={(clientX, clientY) => {
-                setSnoozeOpen(false);
-                setRenaming(false);
-                openMenu(clientX, clientY, menuContent.current(), ws.id);
-              }}
-            />
+            rowMenu(false)
           )}
         </View>
         {renaming ? (
@@ -1207,8 +1202,51 @@ function Row({
   );
 }
 
-/** Last user prompt under a running row, clipped like a fallback. */
-function RunningPrompt({ wsRef, lastPromptAt, theme }: { wsRef: WorkspaceRef; lastPromptAt: string | null; theme: PluginTheme }) {
+/** Tappable card frame shared by update and running cards. */
+function PanelFrame({ theme, label, onOpen, children }: { theme: PluginTheme; label: string; onOpen: () => void; children: React.ReactNode }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onOpen}
+      style={{
+        marginTop: 5,
+        marginHorizontal: 10,
+        marginBottom: 6,
+        borderRadius: 8,
+        borderWidth: 1,
+        borderColor: theme.colors.border,
+        backgroundColor: theme.colors.surface1,
+        overflow: "hidden",
+      }}
+    >
+      {children}
+    </Pressable>
+  );
+}
+
+/** Running card: last user prompt (clipped like a fallback) above the shared metadata footer. */
+function RunningPanel({
+  wsRef,
+  lastPromptAt,
+  theme,
+  label,
+  project,
+  hostLabel,
+  badge,
+  onOpen,
+  menuButton,
+}: {
+  wsRef: WorkspaceRef;
+  lastPromptAt: string | null;
+  theme: PluginTheme;
+  label: string;
+  project: string;
+  hostLabel: string | null;
+  badge: PullRequestBadge | null;
+  onOpen: () => void;
+  menuButton: React.ReactNode;
+}) {
   const paseo = usePaseo();
   const agents = useAgents({
     hosts: [wsRef.hostId],
@@ -1238,36 +1276,57 @@ function RunningPrompt({ wsRef, lastPromptAt, theme }: { wsRef: WorkspaceRef; la
       alive = false;
     };
   }, [paseo, agentKey, lastPromptAt]);
-  if (!prompt) return null;
   return (
-    <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6, paddingLeft: 10, paddingRight: ROW_BOTTOM_RIGHT_INSET, paddingTop: 2 }}>
-      <View style={{ height: 17, justifyContent: "center" }}>
-        <Icon name="Quote" size={12} color={theme.colors.foregroundMuted} />
-      </View>
-      <Text numberOfLines={2} style={{ flex: 1, color: theme.colors.foreground, fontSize: FONT.meta, lineHeight: 17 }}>
-        {prompt}
-      </Text>
-    </View>
+    <PanelFrame theme={theme} label={label} onOpen={onOpen}>
+      {prompt ? (
+        <View style={{ paddingTop: 7, paddingHorizontal: 8, paddingBottom: 4 }}>
+          <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6 }}>
+            <View style={{ height: 17, justifyContent: "center" }}>
+              <Icon name="User" size={12} color={theme.colors.foregroundMuted} />
+            </View>
+            <Text numberOfLines={2} style={{ flex: 1, color: theme.colors.foreground, fontSize: FONT.meta, lineHeight: 17 }}>
+              {prompt}
+            </Text>
+          </View>
+        </View>
+      ) : null}
+      <PanelFooter theme={theme} label={label} project={project} hostLabel={hostLabel} badge={badge} menuButton={menuButton} />
+    </PanelFrame>
   );
 }
 
-/** Project and optional host line inside a row or inside the update panel; clicking opens the workspace. */
+/** Project and optional host line; muted metadata, clickable only when used outside a card. */
 function RowMeta({
   theme,
   label,
   project,
   hostLabel,
-  working,
   onPress,
 }: {
   theme: PluginTheme;
   label: string;
   project: string;
   hostLabel: string | null;
-  working: boolean;
-  onPress: () => void;
+  onPress?: () => void;
 }) {
   const muted = theme.colors.foregroundMuted;
+  const body = (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 }}>
+      <Icon name="Folder" size={12} color={muted} />
+      <Text numberOfLines={1} style={{ flexShrink: 1, color: muted, fontSize: FONT.meta }}>
+        {project}
+      </Text>
+      {hostLabel ? (
+        <>
+          <Icon name="Server" size={12} color={muted} />
+          <Text numberOfLines={1} style={{ flexShrink: 1, color: muted, fontSize: FONT.meta }}>
+            {hostLabel}
+          </Text>
+        </>
+      ) : null}
+    </View>
+  );
+  if (!onPress) return <View style={{ flex: 1, minWidth: 0, justifyContent: "center" }}>{body}</View>;
   return (
     <Pressable
       accessibilityRole="button"
@@ -1275,62 +1334,60 @@ function RowMeta({
       onPress={onPress}
       style={{ flex: 1, minWidth: 0, justifyContent: "center" }}
     >
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 4, opacity: working ? 0.7 : 1 }}>
-        <Icon name="Folder" size={12} color={muted} />
-        <Text numberOfLines={1} style={{ flexShrink: 1, color: muted, fontSize: FONT.meta }}>
-          {project}
-        </Text>
-      </View>
-      {hostLabel ? (
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 4, marginTop: 1, opacity: 0.7 }}>
-          <Icon name="Server" size={12} color={muted} />
-          <Text numberOfLines={1} style={{ flexShrink: 1, color: muted, fontSize: FONT.meta }}>
-            {hostLabel}
-          </Text>
-        </View>
-      ) : null}
+      {body}
     </Pressable>
+  );
+}
+
+/** Shared metadata footer inside a card: project/host meta on the left, PR chip and menu on the right. */
+function PanelFooter({
+  theme,
+  label,
+  project,
+  hostLabel,
+  badge,
+  menuButton,
+}: {
+  theme: PluginTheme;
+  label: string;
+  project: string;
+  hostLabel: string | null;
+  badge: PullRequestBadge | null;
+  menuButton: React.ReactNode;
+}) {
+  return (
+    <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 2, paddingLeft: 8, paddingRight: 2, paddingTop: 3, paddingBottom: 6 }}>
+      <RowMeta theme={theme} label={label} project={project} hostLabel={hostLabel} />
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 2, flexShrink: 0 }}>
+        {badge ? <PullRequestChip theme={theme} badge={badge} /> : null}
+        {menuButton}
+      </View>
+    </View>
   );
 }
 
 /** Panel for a row's update: body has recap and next steps; footer carries project/host meta, PR chip and menu. */
 function UpdatePanel({
   theme,
-  faded,
   display,
   label,
   project,
   hostLabel,
-  working,
   badge,
   onOpen,
   menuButton,
 }: {
   theme: PluginTheme;
-  faded: boolean;
   display: UpdateDisplay;
   label: string;
   project: string;
   hostLabel: string | null;
-  working: boolean;
   badge: PullRequestBadge | null;
   onOpen: () => void;
   menuButton: React.ReactNode;
 }) {
   return (
-    <View
-      style={{
-        marginTop: 5,
-        marginHorizontal: 10,
-        marginBottom: 6,
-        borderRadius: 8,
-        borderWidth: 1,
-        borderColor: theme.colors.border,
-        backgroundColor: theme.colors.surface1,
-        opacity: faded ? 0.66 : 1,
-        overflow: "hidden",
-      }}
-    >
+    <PanelFrame theme={theme} label={label} onOpen={onOpen}>
       <View style={{ paddingTop: 7, paddingHorizontal: 8, paddingBottom: 4 }}>
         <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6 }}>
           <View style={{ height: 17, justifyContent: "center" }}>
@@ -1368,18 +1425,12 @@ function UpdatePanel({
           </Text>
         ) : null}
       </View>
-      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 2, paddingLeft: 9, paddingRight: 2, paddingTop: 3, paddingBottom: 6 }}>
-        <RowMeta theme={theme} label={label} project={project} hostLabel={hostLabel} working={working} onPress={onOpen} />
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 2, flexShrink: 0 }}>
-          {badge ? <PullRequestChip theme={theme} badge={badge} /> : null}
-          {menuButton}
-        </View>
-      </View>
-    </View>
+      <PanelFooter theme={theme} label={label} project={project} hostLabel={hostLabel} badge={badge} menuButton={menuButton} />
+    </PanelFrame>
   );
 }
 
-/** Three-dot row menu: inline in the update panel header, or absolute under the status/time when no panel is shown. */
+/** Three-dot row menu: inline in the card footer, or absolute under the status/time when no card is shown. */
 function RowMenuButton({
   theme,
   title,
@@ -1405,6 +1456,7 @@ function RowMenuButton({
       accessibilityLabel={label}
       hitSlop={inline ? undefined : { right: 4, bottom: 4 }}
       onPress={(event) => {
+        event.stopPropagation();
         if (Platform.OS === "web") {
           const rect = asDom(ref.current)?.getBoundingClientRect();
           if (rect) {
@@ -1454,7 +1506,10 @@ function PullRequestChip({ theme, badge }: { theme: PluginTheme; badge: PullRequ
     <Pressable
       accessibilityRole="link"
       accessibilityLabel={`Pull request ${badge.number ?? ""}`.trim()}
-      onPress={() => void openExternalUrl(badge.url)}
+      onPress={(event) => {
+        event.stopPropagation();
+        void openExternalUrl(badge.url);
+      }}
       style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingLeft: 8, paddingTop: 2, paddingBottom: 2 }}
     >
       <Icon name={badge.icon} size={13} color={color} />
