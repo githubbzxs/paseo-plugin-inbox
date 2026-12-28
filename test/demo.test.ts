@@ -54,7 +54,11 @@ async function main() {
   const inlineCss = renderer.match(/\.update-inline \{([^}]*)\}/)?.[1] ?? "";
   assert.ok(inlineCss.length > 0 && !/border|background|margin/.test(inlineCss), "update inline block has no card box");
   assert.ok(/\.update-body \{ padding: 2px 10px 0 10px; \}/.test(renderer), "subtitle body padding matches spec");
-  assert.ok(/\.update-meta \{[^}]*padding: 6px 8px 2px 10px;/.test(renderer), "subtitle footer padding matches spec");
+  assert.ok(/\.update-meta \{[^}]*padding: 6px 8px 0 10px;/.test(renderer), "subtitle footer padding matches spec");
+  assert.ok(
+    /class="update-meta"><span class="pr-chip[\s\S]*?<div class="row-meta">/.test(demo),
+    "PR chip sits left of the project meta",
+  );
   assert.ok(/\.update-ic \{[^}]*height: 17px;[^}]*width: 12px;/.test(renderer), "subtitle icons sit in the 17px by 12px column");
   assert.ok(/\.update-steps \{ margin-top: 3px; \}/.test(renderer), "next steps row has margin-top 3px");
   assert.ok(!demo.includes('class="update-step"'), "next steps render as one joined line, not separate rows");

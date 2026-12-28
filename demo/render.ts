@@ -566,13 +566,13 @@ function renderRow(
   const bottomHtml = inPanel
     ? ""
     : `<div class="row-bottom${hasHost ? " has-host" : ""}">
-          ${projectMeta}
           ${prHtml}
+          ${projectMeta}
         </div>`;
   const panelHtml = updateDisplay
-    ? renderUpdatePanel(updateDisplay, `${projectMeta}${prHtml}`)
+    ? renderUpdatePanel(updateDisplay, `${prHtml}${projectMeta}`)
     : isRunning
-      ? renderRunningPanel(promptText, `${projectMeta}${prHtml}`)
+      ? renderRunningPanel(promptText, `${prHtml}${projectMeta}`)
       : "";
   const rowClasses = ["row"];
   if (faded) rowClasses.push("recede");
@@ -767,7 +767,7 @@ const PANEL_CSS = `
   .status-dot::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
   .status.tone-muted { color: var(--muted); }
   .time { padding: 0 4px; font-size: 12px; line-height: 18px; color: var(--muted); }
-  .row-bottom { display: flex; align-items: center; padding-left: 10px; padding-right: 8px; padding-top: 2px; }
+  .row-bottom { display: flex; align-items: center; gap: 6px; padding-left: 10px; padding-right: 8px; padding-top: 2px; }
   .row.minimal .row-bottom { padding-right: 31px; }
   .row-bottom.has-host { align-items: flex-start; }
   .row-meta { flex: 1; min-width: 0; }
@@ -784,7 +784,7 @@ const PANEL_CSS = `
   .row-main.hovered .row-menu, .row-main.menu-open .row-menu { color: var(--fg); }
   .update-inline { display: block; }
   .update-body { padding: 2px 10px 0 10px; }
-  .update-meta { display: flex; align-items: center; gap: 6px; padding: 6px 8px 2px 10px; }
+  .update-meta { display: flex; align-items: center; gap: 6px; padding: 6px 8px 0 10px; }
   .update-meta .row-meta { flex: 1; min-width: 0; }
   .update-recap, .update-steps { display: flex; align-items: flex-start; gap: 6px; }
   .update-steps { margin-top: 3px; }
@@ -797,7 +797,7 @@ const PANEL_CSS = `
     display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
   }
   .update-muted { color: var(--muted); }
-  .pr-chip { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; padding: 2px 0 2px 8px; font-size: 12px; line-height: 16px; }
+  .pr-chip { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; font-size: 12px; line-height: 18px; }
   .pr-chip .pr-check { display: inline-flex; align-items: center; flex: 0 0 auto; }
   .tone-success { color: var(--green); }
   .tone-pending { color: var(--amber); }

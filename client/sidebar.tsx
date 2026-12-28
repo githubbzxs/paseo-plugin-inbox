@@ -1164,9 +1164,9 @@ function Row({
           </View>
           {/* Without a subtitle, the second line keeps the project/host meta and PR chip; with a subtitle, its footer owns them. */}
           {!inPanel ? (
-            <View style={{ flexDirection: "row", alignItems: hostLabel ? "flex-start" : "center", minHeight: 24, paddingLeft: 10, paddingRight: updateMode !== "none" ? 8 : ROW_BOTTOM_RIGHT_INSET, paddingTop: 2, paddingBottom: 6 }}>
-              <RowMeta theme={theme} label={title} project={ws.projectDisplayName} hostLabel={hostLabel} onPress={open} />
+            <View style={{ flexDirection: "row", alignItems: hostLabel ? "flex-start" : "center", gap: 6, minHeight: 24, paddingLeft: 10, paddingRight: updateMode !== "none" ? 8 : ROW_BOTTOM_RIGHT_INSET, paddingTop: 2, paddingBottom: 6 }}>
               {badge ? <PullRequestChip theme={theme} badge={badge} /> : null}
+              <RowMeta theme={theme} label={title} project={ws.projectDisplayName} hostLabel={hostLabel} onPress={open} />
             </View>
           ) : null}
           {updateDisplay ? (
@@ -1302,13 +1302,13 @@ function RowMeta({
   const body = (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 }}>
       <Icon name="Folder" size={12} color={muted} />
-      <Text numberOfLines={1} style={{ flexShrink: 1, color: muted, fontSize: FONT.meta }}>
+      <Text numberOfLines={1} style={{ flexShrink: 1, color: muted, fontSize: FONT.meta, lineHeight: 18 }}>
         {project}
       </Text>
       {hostLabel ? (
         <>
           <Icon name="Server" size={12} color={muted} />
-          <Text numberOfLines={1} style={{ flexShrink: 1, color: muted, fontSize: FONT.meta }}>
+          <Text numberOfLines={1} style={{ flexShrink: 1, color: muted, fontSize: FONT.meta, lineHeight: 18 }}>
             {hostLabel}
           </Text>
         </>
@@ -1328,7 +1328,7 @@ function RowMeta({
   );
 }
 
-/** Metadata footer under a subtitle: project/host meta on the left, PR chip on the right. */
+/** Metadata footer under a subtitle: PR chip on the left, then project/host meta. */
 function PanelFooter({
   theme,
   label,
@@ -1343,9 +1343,9 @@ function PanelFooter({
   badge: PullRequestBadge | null;
 }) {
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: 10, paddingRight: 8, paddingTop: 6, paddingBottom: 2 }}>
-      <RowMeta theme={theme} label={label} project={project} hostLabel={hostLabel} />
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingLeft: 10, paddingRight: 8, paddingTop: 6 }}>
       {badge ? <PullRequestChip theme={theme} badge={badge} /> : null}
+      <RowMeta theme={theme} label={label} project={project} hostLabel={hostLabel} />
     </View>
   );
 }
@@ -1492,10 +1492,10 @@ function PullRequestChip({ theme, badge }: { theme: PluginTheme; badge: PullRequ
         event.stopPropagation();
         void openExternalUrl(badge.url);
       }}
-      style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingLeft: 8, paddingTop: 2, paddingBottom: 2 }}
+      style={{ flexDirection: "row", alignItems: "center", gap: 4 }}
     >
       <Icon name={badge.icon} size={13} color={color} />
-      {badge.number != null ? <Text style={{ color, fontSize: FONT.meta, lineHeight: 16 }}>{badge.number}</Text> : null}
+      {badge.number != null ? <Text style={{ color, fontSize: FONT.meta, lineHeight: 18 }}>{badge.number}</Text> : null}
       {badge.checks?.tone === "failure" ? <Icon name={badge.checks.icon} size={13} color={badgeColor(theme, badge.checks.tone)} /> : null}
     </Pressable>
   );
