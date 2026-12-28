@@ -1287,14 +1287,14 @@ function UpdatePanel({
         overflow: "hidden",
       }}
     >
-      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 2, paddingLeft: 9, paddingRight: 2, paddingTop: 6, paddingBottom: 6 }}>
+      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 2, paddingLeft: 9, paddingRight: 2, paddingTop: 7, paddingBottom: 1 }}>
         <RowMeta theme={theme} label={label} project={project} hostLabel={hostLabel} working={working} onPress={onOpen} />
         <View style={{ flexDirection: "row", alignItems: "center", gap: 2, flexShrink: 0 }}>
           {badge ? <PullRequestChip theme={theme} badge={badge} /> : null}
           {menuButton}
         </View>
       </View>
-      <View style={{ paddingTop: 4, paddingHorizontal: 8, paddingBottom: 7 }}>
+      <View style={{ paddingTop: 1, paddingHorizontal: 8, paddingBottom: 7 }}>
         <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 6 }}>
           <View style={{ height: 17, justifyContent: "center" }}>
             {display.pending ? (
@@ -1378,7 +1378,7 @@ function RowMenuButton({
           alignItems: "center",
           justifyContent: "center",
         },
-        inline ? null : { position: "absolute", right: ROW_MENU_RIGHT, top: ROW_MENU_TOP, zIndex: 1 },
+        inline ? { marginTop: -6 } : { position: "absolute", right: ROW_MENU_RIGHT, top: ROW_MENU_TOP, zIndex: 1 },
         webTransition,
       ]}
     >
