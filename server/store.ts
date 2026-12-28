@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { stateSchema, type InboxEntry, type InboxStateMap } from "../shared/contract";
 import { compact } from "../shared/inbox";
+import { normalizePersistedState } from "../shared/update";
 
 function dataDir(): string {
   const home = process.env.PASEO_HOME || join(homedir(), ".paseo");
@@ -22,7 +23,11 @@ export class InboxStore {
     this.file = join(dir, "state.json");
     try {
       const parsed = stateSchema.safeParse(JSON.parse(readFileSync(this.file, "utf8")));
-      if (parsed.success) this.state = parsed.data;
+      if (parsed.success) {
+        const normalized = normalizePersistedState(parsed.data);
+        this.state = normalized.state;
+        if (normalized.changed) this.scheduleSave();
+      }
     } catch {
       // No file on first run.
     }

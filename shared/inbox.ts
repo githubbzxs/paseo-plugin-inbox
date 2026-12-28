@@ -92,9 +92,14 @@ export function onAttention(e: InboxEntry, kind: AttentionKind, now: number): In
   return next;
 }
 
-/** Started running again: unsettle and return it to the inbox. */
+/** Started running again: unsettle, clear any pending update from the previous turn, and return it to the inbox. */
 export function onTurnStart(e: InboxEntry): InboxEntry {
-  return e.settledAt == null ? e : { ...e, settledAt: undefined };
+  const clearPending = e.update?.status === "pending";
+  if (!clearPending && e.settledAt == null) return e;
+  const next = { ...e };
+  if (clearPending) next.update = undefined;
+  if (next.settledAt != null) next.settledAt = undefined;
+  return next;
 }
 
 /** Snooze expired: back to the inbox, marked unread. Returns null if not yet due. */

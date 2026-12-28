@@ -2,6 +2,19 @@
 import { defineRpc, defineSettings, defineSubscription } from "@getpaseo/plugin";
 import { z } from "zod";
 
+export const updateSchema = z.object({
+  turnId: z.string(),
+  status: z.enum(["pending", "ai", "fallback", "error"]),
+  /** Clipped first-paragraph fallback, kept after the AI recap arrives for Fallback only mode. */
+  fallback: z.string().optional(),
+  /** AI recap, or the error message for failed turns. */
+  recap: z.string().optional(),
+  nextSteps: z.array(z.string()).default([]),
+  generatedAt: z.number(),
+  model: z.string().optional(),
+});
+export type InboxUpdate = z.infer<typeof updateSchema>;
+
 export const entrySchema = z.object({
   /** Last time the agent needed attention (turn finished, failed, waiting for approval, snooze expired). */
   unreadAt: z.number().optional(),
@@ -14,6 +27,7 @@ export const entrySchema = z.object({
   woke: z.boolean().optional(),
   settledAt: z.number().optional(),
   pinned: z.boolean().optional(),
+  update: updateSchema.optional(),
 });
 export type InboxEntry = z.infer<typeof entrySchema>;
 
@@ -41,7 +55,14 @@ export const actionRpc = defineRpc({
   output: z.object({ ok: z.boolean() }),
 });
 
-/** Per-device sidebar preferences, like the default sidebar's Display sheet. `hostId` null means all hosts. Device scope is client-owned: registered by the sidebar's useSettings(), not on the server. */
-export const prefsSchema = z.object({ hostId: z.string().nullable() });
+export const updateModeSchema = z.enum(["none", "fallback", "recap", "recap-next"]);
+export type UpdateMode = z.infer<typeof updateModeSchema>;
+
+/** Per-device sidebar preferences, like the default sidebar's Display sheet. `hostId` null means all hosts; omitted `updateMode` means none. Device scope is client-owned: registered by the sidebar's useSettings(), not on the server. */
+export const prefsSchema = z.object({
+  /** Defaulted so a fresh device reads as ready prefs and can persist its first selection. */
+  hostId: z.string().nullable().default(null),
+  updateMode: updateModeSchema.optional(),
+});
 export type Prefs = z.infer<typeof prefsSchema>;
 export const prefsSettings = defineSettings({ id: "preferences", scope: "device", version: 1, schema: prefsSchema });

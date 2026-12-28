@@ -18,7 +18,7 @@
   ],
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "npx -y tsx test/inbox.test.ts && npx -y tsx test/demo.test.ts",
+    "test": "npx -y tsx test/inbox.test.ts && npx -y tsx test/update.test.ts && npx -y tsx test/demo.test.ts",
     "demo": "npx -y tsx demo/render.ts"
   },
   "devDependencies": {

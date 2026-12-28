@@ -15,7 +15,8 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { PluginWorkspaceSnapshot } from "@getpaseo/plugin";
-import type { InboxEntry, InboxStateMap } from "../shared/contract";
+import type { InboxEntry, InboxStateMap, UpdateMode } from "../shared/contract";
+import { resolveUpdateDisplay, showsUpdatePanel, type UpdateDisplay } from "../shared/update";
 import {
   SECTION_ORDER,
   activityTime,
@@ -190,6 +191,67 @@ add(
   },
 );
 
+const UPDATE_FIXTURES: readonly [string, NonNullable<InboxEntry["update"]>][] = [
+  [
+    "rate-limit",
+    {
+      turnId: "turn-rate-limit",
+      status: "ai",
+      fallback: "Added a token-bucket rate limiter to uploads.",
+      recap: "Added per-IP rate limiting and tests.",
+      nextSteps: ["Open the pull request", "Review config defaults", "Merge after CI"],
+      generatedAt: NOW - 11 * MINUTE,
+      model: "omp/opencode-go/iceman-contributor-free",
+    },
+  ],
+  [
+    "release-checklist",
+    {
+      turnId: "turn-release",
+      status: "ai",
+      fallback: "Refreshed the checklist for the v2.4 release.",
+      recap: "Checklist updated for the v2.4 release candidate.",
+      nextSteps: ["Review the checklist", "Approve the release"],
+      generatedAt: NOW - 90 * MINUTE,
+    },
+  ],
+  [
+    "orders-migration",
+    {
+      turnId: "turn-orders",
+      status: "pending",
+      fallback: "Approval requested to migrate the orders table.",
+      nextSteps: [],
+      generatedAt: NOW - 19 * MINUTE,
+    },
+  ],
+  [
+    "login-test",
+    {
+      turnId: "turn-login",
+      status: "error",
+      fallback: "Failed: missing migration file.",
+      recap: "Failed: missing migration file.",
+      nextSteps: [],
+      generatedAt: NOW - 44 * MINUTE,
+    },
+  ],
+  [
+    "rate-limit-docs",
+    {
+      turnId: "turn-docs",
+      status: "fallback",
+      fallback: "Documented rate-limit behavior in the API guide.",
+      nextSteps: [],
+      generatedAt: NOW - 5 * HOUR,
+    },
+  ],
+];
+for (const [id, update] of UPDATE_FIXTURES) {
+  const entry = state[id];
+  if (entry) state[id] = { ...entry, update };
+}
+
 // Running: the spinner and elapsed time come from rowStatus().
 add(
   makeWs("dark-mode", "Dark mode for the settings page", "web-app", "local", {
@@ -301,8 +363,8 @@ export interface PanelSpec {
   working?: SectionSpec;
   snoozed?: SectionSpec;
   settled?: SectionSpec;
-  /** Host filter chips above the list (when more than one host is configured). */
-  hosts?: boolean;
+  /** Update summary display mode; omitted means none. */
+  updateMode?: UpdateMode;
   /** Show each row's host name under the project (All hosts mode). */
   hostLabels?: boolean;
 }
@@ -350,17 +412,16 @@ const PATHS: Record<string, string> = {
     '<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/>',
   SlidersHorizontal:
     '<line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/>',
+  MessageSquare: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+  Quote:
+    '<path d="M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"/><path d="M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"/>',
+  CornerDownRight: '<polyline points="15 10 20 15 15 20"/><path d="M4 4v7a4 4 0 0 0 4 4h12"/>',
 };
 
 function icon(name: string, size: number, strokeWidth = 2) {
   const body = PATHS[name];
   if (!body) return "";
   return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${strokeWidth}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
-}
-
-function hostChip(label: string, selected: boolean, online?: boolean) {
-  const dot = online == null ? "" : `<span class="dot${online ? " online" : ""}" aria-hidden="true"></span>`;
-  return `<button class="host-chip${selected ? " selected" : ""}" type="button" aria-pressed="${selected}">${dot}<span>${esc(label)}</span></button>`;
 }
 
 function renderPrChip(badge: PullRequestBadge) {
@@ -386,6 +447,26 @@ function renderSnoozeChips(now: number) {
   return `<div class="snooze-chips">${chips.join("")}</div>`;
 }
 
+function renderUpdatePanel(display: UpdateDisplay, metaHtml: string) {
+  const iconHtml = display.pending
+    ? `<span class="update-ic spin accent" aria-hidden="true">${icon("LoaderCircle", 12)}</span>`
+    : `<span class="update-ic muted" aria-hidden="true">${icon(display.fallback ? "Quote" : "MessageSquare", 12)}</span>`;
+  const steps = display.nextSteps
+    .map(
+      (step) =>
+        `<div class="update-step"><span class="update-ic accent" aria-hidden="true">${icon("CornerDownRight", 12)}</span><span class="update-text">${esc(step)}</span></div>`,
+    )
+    .join("");
+  const more = display.moreCount > 0 ? `<div class="update-more">+${display.moreCount} more</div>` : "";
+  return `<div class="update-panel">
+          <div class="update-meta">${metaHtml}</div>
+          <div class="update-body">
+            <div class="update-recap">${iconHtml}<span class="update-text">${esc(display.text)}</span></div>
+            ${steps}${more}
+          </div>
+        </div>`;
+}
+
 function renderRow(
   fx: Fixture,
   section: Section,
@@ -393,6 +474,7 @@ function renderRow(
   flags: RowFlags,
   hostLabel: string | null,
   now: number,
+  updateMode: UpdateMode,
 ) {
   const { ws, entry } = row;
   const status = rowStatus(ws, entry, section, now);
@@ -425,6 +507,21 @@ function renderRow(
     : "";
   const prHtml = badge ? renderPrChip(badge) : "";
   const chips = flags.snoozeOpen ? renderSnoozeChips(now) : "";
+  const updateDisplay = showsUpdatePanel(section, updateMode) ? resolveUpdateDisplay(entry?.update, updateMode) : null;
+  const projectMeta = `<div class="row-meta">
+            <div class="meta-line project">${icon("Folder", 12)}<span class="name">${esc(project)}</span></div>
+            ${hostHtml}
+          </div>`;
+  const menuButton = `<button class="row-menu" type="button" title="More actions for ${esc(title)}" aria-label="More actions for ${esc(title)}">${icon("MoreHorizontal", 15)}</button>`;
+  const bottomHtml = updateDisplay
+    ? ""
+    : `<div class="row-bottom${hasHost ? " has-host" : ""}">
+          ${projectMeta}
+          ${prHtml}
+        </div>`;
+  const panelHtml = updateDisplay
+    ? renderUpdatePanel(updateDisplay, `${projectMeta}${prHtml}${menuButton}`)
+    : "";
   const rowClasses = ["row"];
   if (faded) rowClasses.push("recede");
   if (section === "working") rowClasses.push("working");
@@ -439,14 +536,9 @@ function renderRow(
           <span class="row-title">${esc(title)}</span>
           <div class="row-top-meta">${pin}<div class="row-slot">${slot}</div></div>
         </div>
-        <div class="row-bottom${hasHost ? " has-host" : ""}">
-          <div class="row-meta">
-            <div class="meta-line project">${icon("Folder", 12)}<span class="name">${esc(project)}</span></div>
-            ${hostHtml}
-          </div>
-          ${prHtml}
-        </div>
-        <button class="row-menu" type="button" title="More actions for ${esc(title)}" aria-label="More actions for ${esc(title)}">${icon("MoreHorizontal", 15)}</button>
+        ${bottomHtml}
+        ${panelHtml}
+        ${updateDisplay ? "" : menuButton}
       </div>
       ${chips}
     </div>`;
@@ -455,12 +547,7 @@ function renderRow(
 export function renderPanel(fx: Fixture, spec: PanelSpec, now = NOW) {
   const ordered = orderedSections(fx, now);
   const chunks: string[] = [];
-
-  if (spec.hosts && fx.hosts.length > 1) {
-    const chips = [hostChip("All hosts", true)];
-    for (const host of fx.hosts) chips.push(hostChip(host.label, false, host.status === "online"));
-    chunks.push(`<div class="host-chips">${chips.join("")}</div>`);
-  }
+  const updateMode = spec.updateMode ?? "none";
 
   let shelfStarted = false;
   for (const section of SECTION_ORDER) {
@@ -515,7 +602,7 @@ export function renderPanel(fx: Fixture, spec: PanelSpec, now = NOW) {
         const hostLabel = spec.hostLabels
           ? (fx.hosts.find((h) => h.serverId === row.ws.hostId)?.label ?? row.ws.hostId)
           : null;
-        items.push(renderRow(fx, section, row, flags, hostLabel, now));
+        items.push(renderRow(fx, section, row, flags, hostLabel, now, updateMode));
       }
       if (section === "settled" && total > rows.length) {
         const label = `Show more (${total - rows.length} left)`;
@@ -534,7 +621,13 @@ export function renderPanel(fx: Fixture, spec: PanelSpec, now = NOW) {
     );
   }
 
+  const hostButton =
+    fx.hosts.length > 1
+      ? `<button class="top-host" type="button" aria-label="Host filter: All hosts"><span>All hosts</span>${icon("ChevronDown", 14)}</button>`
+      : `<span class="top-spacer"></span>`;
+  const optionsButton = `<button class="top-options${updateMode !== "none" ? " active" : ""}" type="button" title="Update details" aria-label="Update details">${icon("SlidersHorizontal", 15)}</button>`;
   return `<aside class="sidebar" role="img" aria-label="Inbox Panel sidebar with pinned, inbox, running, snoozed and settled agents">
+    <div class="top-bar">${hostButton}${optionsButton}</div>
     <div class="sidebar-scroll">
       ${chunks.join("\n")}
     </div>
@@ -565,16 +658,20 @@ const PANEL_CSS = `
     font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
     -webkit-font-smoothing: antialiased;
   }
-  .sidebar-scroll { flex: 1; display: flex; flex-direction: column; padding-top: 4px; padding-bottom: 12px; }
-  .host-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 12px 4px; }
-  .host-chip {
-    display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px;
-    border-radius: 999px; border: 1px solid var(--border); background: transparent;
-    color: var(--muted); font-family: inherit; font-size: 12px; line-height: 1;
+  .top-bar { height: 38px; flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; padding: 4px 10px 0; }
+  .top-host {
+    display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px;
+    border: 1px solid var(--border); border-radius: 8px; background: transparent; color: var(--fg);
+    font-family: inherit; font-size: 13px; font-weight: 500; line-height: 1; cursor: pointer;
   }
-  .host-chip.selected { background: var(--active); color: var(--fg); font-weight: 600; }
-  .host-chip .dot { width: 6px; height: 6px; border-radius: 3px; background: var(--muted); opacity: .5; }
-  .host-chip .dot.online { background: var(--green); opacity: 1; }
+  .top-host svg { color: var(--muted); }
+  .top-options {
+    display: grid; place-items: center; width: 28px; height: 28px; padding: 0;
+    border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer;
+  }
+  .top-options.active { color: var(--accent); }
+  .top-spacer { flex: 1; }
+  .sidebar-scroll { flex: 1; display: flex; flex-direction: column; padding-top: 4px; padding-bottom: 12px; }
   .section { margin-top: 8px; }
   .section.shelf-start { margin-top: auto; padding-top: 8px; }
   .section-head { display: flex; align-items: center; margin: 0 6px; padding-right: 4px; min-height: 28px; }
@@ -627,6 +724,27 @@ const PANEL_CSS = `
     background: transparent; border: 0; padding: 0; cursor: pointer;
   }
   .row-main.hovered .row-menu, .row-main.menu-open .row-menu { color: var(--fg); }
+  .update-panel {
+    margin: 5px 10px 6px; padding: 0; border: 1px solid var(--border);
+    border-radius: 8px; background: #18181e; overflow: hidden;
+  }
+  .row.recede .update-panel { opacity: .66; }
+  .update-meta { display: flex; align-items: flex-start; gap: 2px; padding: 6px 2px 6px 9px; }
+  .update-meta .row-meta { flex: 1; min-width: 0; }
+  .update-meta .pr-chip { padding-left: 4px; }
+  .update-meta .row-menu { position: static; flex: 0 0 auto; }
+  .update-body { padding: 4px 8px 7px; }
+  .update-recap, .update-step { display: flex; align-items: flex-start; gap: 6px; }
+  .update-step { margin-top: 4px; }
+  .update-ic { display: grid; place-items: center; height: 17px; flex: 0 0 auto; }
+  .update-ic.accent { color: var(--accent); }
+  .update-ic.muted { color: var(--muted); }
+  .update-ic.spin { animation: spin 1.1s linear infinite; }
+  .update-text {
+    flex: 1; min-width: 0; color: var(--fg); font-size: 12px; line-height: 17px;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .update-more { margin: 2px 0 0 18px; color: var(--muted); font-size: 12px; line-height: 17px; }
   .pr-chip { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; padding: 2px 0 2px 8px; font-size: 12px; line-height: 16px; }
   .pr-chip .pr-check { display: inline-flex; align-items: center; flex: 0 0 auto; }
   .tone-success { color: var(--green); }
@@ -657,6 +775,7 @@ const PANEL_CSS = `
 
 export function renderDemoPage(fx: Fixture = fixture, now = NOW) {
   const spec: PanelSpec = {
+    updateMode: "recap-next",
     inbox: { flags: { "rate-limit": { active: true } } },
   };
   return `<!doctype html>
@@ -716,7 +835,7 @@ export function renderCataloguePage(fx: Fixture = fixture, now = NOW) {
       headline: "Your agents, sorted like email",
       sub: "What needs you stays in the inbox. Settle it when you're finished, snooze or pin the rest.",
       scale: 1.7,
-      spec: {},
+      spec: { updateMode: "recap-next" },
     },
     {
       id: "hosts",
@@ -724,11 +843,26 @@ export function renderCataloguePage(fx: Fixture = fixture, now = NOW) {
       sub: "Filter by host or show them all. Status stays in sync across every connected client.",
       scale: 1.7,
       spec: {
-        hosts: true,
+        updateMode: "recap-next",
         hostLabels: true,
         pinned: hidden,
         inbox: {
           shown: ["rate-limit", "orders-migration", "login-test", "getting-started"],
+          total: 4,
+        },
+      },
+    },
+    {
+      id: "updates",
+      headline: "Updates stay with the row",
+      sub: "In recap modes, project, host, PR status and row actions live inside the update panel. None mode keeps the compact row.",
+      scale: 1.7,
+      spec: {
+        updateMode: "recap-next",
+        hostLabels: true,
+        pinned: hidden,
+        inbox: {
+          shown: ["rate-limit", "orders-migration", "login-test"],
           total: 4,
         },
       },
